@@ -32,6 +32,7 @@ from data_connection.db_models import (
 from data_connection.secret_encryption import decrypt_secret, encrypt_secret
 from rag.services.rag_service import RAGService
 from studio.scope import DASHBOARD_ORIGIN, bootstrap_workspace, workspace_for_request
+from studio.api_hub.routes import router as api_hub
 
 from data_connection.google_drive import (
     Oauth,
@@ -60,6 +61,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Support Agent Platform API", lifespan=lifespan)
+app.include_router(api_hub)
 
 
 @app.middleware("http")

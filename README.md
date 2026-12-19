@@ -114,6 +114,8 @@ An existing seven-table installation can continue running without a stamp at thi
 
 The online baseline checks schema compatibility and rejects partial installations, ambiguous bindings and mismatched ownership. Three known nullable legacy WhatsApp columns on agents are preserved. A verified existing schema still requires explicit consent. Only after review and authorization use `python -m alembic -x adopt_existing=true upgrade 0001_baseline` to record the revision. If it refuses, resolve the reported conflicts through a separately approved change. Never bypass checks with a blind stamp. Rolling back the application leaves the original tables in place.
 
+After authorized baseline adoption and rehearsal, revision `0002_api_hub` adds the API catalog with `python -m alembic upgrade 0002_api_hub`. Until it is installed, preview works on the seven-table schema but saved APIs and full readiness return 503. Keep the existing database unchanged if the baseline reports duplicate WhatsApp bindings.
+
 ### 6. Start the app
 
 Terminal 1, from the repository root with `.venv` activated:
@@ -134,6 +136,15 @@ npm run dev
 Open the Vite URL printed in the terminal (normally `http://localhost:5173`). Use the same hostname consistently: the Google OAuth redirect is registered for `localhost`, and the frontend API URL above also uses `localhost`.
 
 The interactive API reference is at `/docs` on the API server. Open the dashboard at `http://localhost:5173`. It sends a credentialed `POST /workspace/bootstrap` before loading data. Local management writes require that exact browser origin. Existing signed workspace cookies continue to work. Without a valid session, workspace reads return 401. This is a private development setup with no user login.
+
+### Try API Hub
+
+1. Start the updated backend and frontend as above. Select **API Hub**. Choose [library.json](examples/library.json). Expand GET and PUT to inspect the path ID, language choices, nested book body and responses. Expand the security declarations to see bearer authentication metadata.
+2. Choose [rooms.yaml](examples/rooms.yaml). Expect one GET operation for availability, a required day parameter and an API key declaration. These examples use fictional hosts. No host is contacted.
+3. With the catalog migration installed, select **Save API**, reload and reopen the saved revision. Saving the same file twice reuses the revision. Change the version in a copy and save it to create a new revision under the same title.
+4. For a negative test, change the OpenAPI version in a copy to `3.1.0`. Expect an error at `$.openapi` with no save. Use only sanitized specs. Names, URLs, constraints and enum values are visible to the workspace.
+
+To exercise saving without migrating your database, run `python -m pytest -q tests/test_api_hub.py` in the activated virtual environment.
 
 ### Isolated development checks
 

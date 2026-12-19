@@ -132,6 +132,16 @@ Future production adds users, memberships, named roles, revocation, signed end-u
 
 ## 4. Import, generation and execution
 
+### T02 implemented contract
+
+Private signed workspace routes accept raw UTF-8 `application/json` or `application/yaml` files. `POST /api-hub/preview` returns normalized metadata without writing. `POST /api-hub/imports` independently parses the upload and saves one immutable `api_connections` row in a transaction. `GET /api-hub/imports` lists workspace summaries and `GET /api-hub/imports/{record_id}` loads one owned definition. Foreign IDs return 404. A missing catalog blocks persistence and readiness but leaves preview available.
+
+Revision 0002 adds the catalog. A PostgreSQL workspace row lock serializes revision assignment per title. A unique workspace and canonical SHA-256 fingerprint makes equivalent uploads idempotent. Operation IDs fall back to method and path. The catalog stores no raw file, examples, schema defaults, descriptions or vendor extensions. Only sanitized specifications should be uploaded. Declared servers and security metadata grant no permissions. Credentials, approved origins and tools remain separate future work.
+
+The OpenAPI 3.0 subset supports local component references, JSON bodies and response content, path and operation parameters, API key and HTTP basic/bearer security. Remote references, cycles, YAML tags and aliases, schema composition, explicit serialization styles, server variables and other media types are rejected on import of affected operations. This is an operation importer, not a general specification linter. Limits are 256 KiB per file, 10 seconds for receipt, 32 levels, 12,000 nodes, 100 operations and 1 MiB of canonical output.
+
+### Downstream design
+
 1. **Acquire and normalize.** Start with bounded uploaded JSON or safe YAML. Reject duplicate identifiers, unsupported versions, excessive nesting, alias expansion, unresolved or cyclic references and remote references. For later URL import, use the same restricted transport as execution without inherited API credentials. Map Swagger 2 and manual entries into the same operation representation.
 2. **Compile tools.** Derive a stable operation key from connection, method and normalized path. Resolve parameter location, requiredness, scalar constraints, body media type and response schema. Compile a strict Pydantic-compatible input schema. Reject unknown fields and unsupported semantics. Report partial imports explicitly. Default to disabled. Operator edits pass the same validation and advance the revision.
 3. **Specify authority.** A private operator selects an independently approved destination and credential scope. Imported server declarations and model text cannot expand either. Only backend policy may enable a reviewed operation. Preview tests use the same executor and authorization gates.

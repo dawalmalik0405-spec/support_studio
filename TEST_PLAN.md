@@ -4,6 +4,8 @@ This plan separates implemented checks from future release gates. See [PROGRESS.
 
 **T01 coverage** — `tests/test_baseline.py` covers D01. `tests/test_workspace.py` covers B01 and current-resource S01/S03 checks, with simulated model processes and provider clients. `tests/test_dashboard.py` verifies the real browser bootstrap order and session reuse against an isolated API. Widget, future resource types and deployed ingress remain downstream gates. See [README.md](README.md) for SQLite, disposable PostgreSQL and Chrome test commands.
 
+**T02 coverage** — `tests/test_api_hub.py` exercises I01, I02 and S01 with the two specifications in `examples/`, equivalent encodings, revision reuse, validation errors, expansion limits and workspace isolation. The catalog outage uses a simulated database error. The optional Chrome check in `tests/test_dashboard.py` uploads the library fixture, saves and reopens it after reload. No imported host or provider is required.
+
 ## Environments and evidence
 
 | Level | How to run after implementation | What it proves |

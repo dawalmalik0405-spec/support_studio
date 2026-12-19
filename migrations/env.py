@@ -3,6 +3,7 @@ from alembic import context
 
 from data_connection.db import engine
 from data_connection.db_models import Base
+import studio.models  # Register the API catalog with Base.metadata.
 
 
 def include_object(obj, name, kind, reflected, compare_to):

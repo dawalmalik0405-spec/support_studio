@@ -30,7 +30,7 @@ def test_fresh_install_and_rerun(empty_engine, upgrade):
     upgrade()
     upgrade()
     with empty_engine.connect() as conn:
-        assert conn.scalar(sa.text("SELECT version_num FROM alembic_version")) == "0001_baseline"
+        assert conn.scalar(sa.text("SELECT version_num FROM alembic_version")) == "0002_api_hub"
         assert set(sa.inspect(conn).get_table_names()) == set(Base.metadata.tables) | {"alembic_version"}
         assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
 
@@ -43,7 +43,7 @@ def test_partial_schema_is_refused(empty_engine, upgrade):
 
 
 def legacy_schema(engine):
-    Base.metadata.create_all(engine)
+    Base.metadata.create_all(engine, tables=[t for t in Base.metadata.sorted_tables if t.name != "api_connections"])
     with engine.begin() as conn:
         for field in ("whatsapp_phone_number", "whatsapp_business_account_id", "whatsapp_phone_number_id"):
             conn.exec_driver_sql(f"ALTER TABLE agents ADD COLUMN {field} VARCHAR(255)")

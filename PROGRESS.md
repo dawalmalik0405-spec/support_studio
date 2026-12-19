@@ -2,7 +2,7 @@
 
 **Baseline recorded 19 December 2026 · branch main · application revision a5095be**
 
-**Status** — T01 verified. The local dashboard now bootstraps a workspace before reading data. The seven-table Alembic baseline was exercised on disposable databases only. No application database was migrated or stamped. No login or cloud deployment was added.
+**Status** — T02 verified on disposable storage. API Hub supports OpenAPI 3.0 preview and workspace revisions. No application database was migrated or stamped. The existing WhatsApp binding conflict still blocks adoption and catalog saves there. No login or deployment was added.
 
 [Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
 
@@ -10,14 +10,21 @@
 
 | State | Items |
 |---|---|
-| Verified complete | T00 repository audit, documentation setup and T01 safe execution baseline. |
-| In progress | None. The approved implementation boundary ends at T01. |
-| Next recommended | **T02** bounded OpenAPI 3.0 JSON/YAML upload and normalized operation preview. |
-| Pending P0 | T02–T09, T12–T15. Existing components still need their task-specific acceptance tests. |
+| Verified complete | T00 audit, documentation setup, T01 safe execution baseline and T02 API Hub. |
+| In progress | None. The approved implementation boundary ends at T02. |
+| Next recommended | **T03** disabled tools and allowlisted reads. Two approved application targets still needed for live evidence. |
+| Pending P0 | T03–T09, T12–T15. Existing components still need their task-specific acceptance tests. |
 | Conditional P1 | T10 dependency suggestions and T11 cards/tables only after P0 is stable. |
 | Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
 
-**Planning budget** — Approximately 13 minutes elapsed and active on T01, including test execution and review. About 37 h 47 min of the assumed 38-hour window remains if it began with T01. Remaining scheduled work is 20.75 P0 hours and 1.75 conditional P1 hours. Keep 10 hours off duty and four protected hours for recovery and submission. Reconcile with the actual submission clock when known.
+**Planning budget** — T01 took about 13 minutes and T02 about 10 minutes active and elapsed within its two-hour allocation. Assuming a continuous 38-hour window from T01, about 3 h 12 min elapsed including the gap between tasks, leaving about 34 h 48 min. Remaining scheduled work is 18.75 P0 hours and 1.75 conditional P1 hours. Preserve breaks and the four-hour buffer. Actual submission time is unconfirmed.
+
+## T02 verification · 19 December 2026
+
+- Updated `app.py`, `studio/api_hub/`, `studio/models.py`, Alembic environment and revision 0002, Python requirements, React App and ApiHub JSX/CSS, example files, baseline, dashboard and API Hub tests, and project guidance. PyYAML was already installed and is now pinned directly.
+- Executed the two examples locally. Library produced GET and PUT and meeting rooms produced GET. Initial SQLite run passed 43 with Chrome skipped. Initial PostgreSQL and Chrome run passed 44. Added a regression for inherited metadata multiplying output size, bounded canonical encoding and guarded the initial catalog load.
+- Final SQLite suite passed 44 with the opt-in browser skipped. Disposable PostgreSQL with real migrations, temporary Vite build, loopback Uvicorn and headless Chrome passed all 45. Frontend lint passed. The existing Google SDK Python support warning remains. I01, I02 and S01 include workspace denial, duplicate imports, version history, malformed files and local references. Chrome saved and reopened the library revision. Provider and model services were simulated. No production restart or provider calls.
+- Catalog outage was simulated. The seven-table application database still needs authorized conflict resolution before migration. Full readiness and saved APIs require revision 0002. Preview needs only the existing workspace. No tool execution or host approval is included.
 
 ## T01 verification · 19 December 2026
 
@@ -70,7 +77,7 @@ No live Google or Meta API exchange, provider mutation, paid provisioning, exter
 
 ## External blockers and decisions
 
-1. **Scope** — T01 is complete. T02 has not started. Resolve the legacy adoption conflict before applying later revisions to existing data. Fresh disposable databases can proceed independently.
+1. **Scope** — T02 is complete. T03 needs separate approval. Resolve the legacy adoption conflict before applying later revisions to existing data. Fresh disposable databases can proceed independently.
 2. **Clock and capacity** are assumed. Confirm remaining elapsed time when starting. Drop conditional work before sacrificing release checks.
 3. **Two demo applications** need controlled, reachable API specifications and permission to run safe requests. Library catalog and facilities scheduling are proposed examples. Their availability has not been verified.
 4. **Provider acceptance** needs an approved Google test account, Meta test phone and recipient, callback and permission for live exchanges. Real deliveries and external effects need explicit authorization.
@@ -84,5 +91,6 @@ No live Google or Meta API exchange, provider mutation, paid provisioning, exter
 | 2026-12-19 | T00 audit | Added SUPPORT_STUDIO_AUDIT.md. Recorded verified behavior, failures and limits. |
 | 2026-12-19 | Documentation setup | Added AGENTS.md, PROJECT_SPEC.md, ARCHITECTURE.md, TASKS.md, PROGRESS.md and TEST_PLAN.md. No implementation, installation, deployment or commit. |
 | 2026-12-19 | T01 | Verified isolated startup, readiness, scoped workspace bootstrap, additive migration baseline and tests. Updated operator guidance, architecture and verification plan. |
+| 2026-12-19 | T02 | Verified bounded OpenAPI upload, preview and isolated revision storage. Updated the migration, test plan and operator walkthrough. |
 
 **After each implementation attempt** update this document and TASKS.md. Append task ID, date, actual elapsed and active hours, files changed, executed checks, observed results, evidence type, remaining blockers, next task and revised budget. Preserve failed or skipped results until superseded by a specific verified run. Record the commit only when authorized and created.

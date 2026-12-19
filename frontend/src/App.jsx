@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
+import ApiHub from "./features/ApiHub";
 
 const API = import.meta.env.VITE_API_BASE_URL;
 const API_KEY = import.meta.env.VITE_GOOGLE_API_KEY;
@@ -481,13 +482,14 @@ export default function App() {
           <button className={page === "dashboard" ? "nav-link active" : "nav-link"} onClick={() => setPage("dashboard")}>Dashboard</button>
           <button className={page === "agents" ? "nav-link active" : "nav-link"} onClick={() => setPage("agents")}>Agents</button>
           <button className={page === "knowledge" ? "nav-link active" : "nav-link"} onClick={() => setPage("knowledge")}>Knowledge</button>
+          <button className={page === "hub" ? "nav-link active" : "nav-link"} onClick={() => setPage("hub")}>API Hub</button>
           <button className={page === "whatsapp" ? "nav-link active" : "nav-link"} onClick={() => setPage("whatsapp")}>WhatsApp</button>
         </nav>
         <div className="topbar-status"><span className={`status-dot ${connected ? "online" : ""}`} />{connected ? "Drive connected" : "Drive not connected"}</div>
       </header>
 
       <main className="main-content">
-        {page === "dashboard" ? (
+        {page === "hub" ? <ApiHub /> : page === "dashboard" ? (
           <>
             <section className="dashboard-hero">
               <div>

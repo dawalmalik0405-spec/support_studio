@@ -1,0 +1,134 @@
+import { useEffect, useState } from "react";
+import "./ApiHub.css";
+
+const base = import.meta.env.VITE_API_BASE_URL + "/api-hub/";
+
+async function request(path, file, signal) {
+  const options = { credentials: "include", signal };
+  if (file) {
+    if (file.size > 262144) throw new Error("Maximum file size is 256 KiB.");
+    if (!/\.(json|ya?ml)$/i.test(file.name)) throw new Error("Choose a JSON or YAML file.");
+    options.method = "POST";
+    options.body = file;
+    options.headers = { "Content-Type": /\.json$/i.test(file.name) ? "application/json" : "application/yaml" };
+  }
+  const response = await fetch(base + path, options);
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) {
+    throw new Error(typeof result?.detail === "string" ? result.detail : "API Hub is unavailable.");
+  }
+  return result;
+}
+
+function Metadata({ label, data }) {
+  return <section><h3>{label}</h3><pre>{JSON.stringify(data, null, 2)}</pre></section>;
+}
+
+function Preview({ spec }) {
+  return <>
+    <h2>{spec.title} <small>v{spec.version}</small></h2>
+    <p>OpenAPI {spec.openapi} · {spec.operations.length} operation{spec.operations.length === 1 ? "" : "s"}</p>
+    <details>
+      <summary>Servers and security declarations</summary>
+      <Metadata label="Declared servers" data={spec.servers} />
+      <Metadata label="Security schemes" data={spec.securitySchemes} />
+      <Metadata label="Default security" data={spec.security} />
+    </details>
+    {spec.operations.map(op => <details key={op.operationId}>
+      <summary><b className={op.method === "GET" ? "read" : ""}>{op.method}</b>
+        <code>{op.path}</code> {op.deprecated && "(deprecated)"}
+      </summary>
+      <h3>{op.operationId}</h3>
+      <Metadata label="Parameters" data={op.parameters} />
+      {op.requestBody && <Metadata label="Request body" data={op.requestBody} />}
+      <Metadata label="Responses" data={op.responses} />
+      <Metadata label="Effective security" data={op.security} />
+      <Metadata label="Effective servers" data={op.servers} />
+    </details>)}
+  </>;
+}
+
+export default function ApiHub() {
+  const [records, setRecords] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [storageError, setStorageError] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [current, setCurrent] = useState(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    request("imports", null, controller.signal)
+      .then(rows => { if (!controller.signal.aborted) setRecords(rows); })
+      .catch(err => { if (!controller.signal.aborted) setStorageError(err.message); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, []);
+
+  async function open(file, record) {
+    setBusy(true);
+    setError("");
+    setCurrent(null);
+    try {
+      const spec = await request(file ? "preview" : "imports/" + record.id, file);
+      setCurrent({ spec, file, record });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      const record = await request("imports", current.file);
+      setRecords(rows => [record, ...rows.filter(row => row.id !== record.id)]);
+      setCurrent({ spec: current.spec, record });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="api-hub">
+    <header className="dashboard-hero">
+      <div>
+        <div className="eyebrow">INTEGRATIONS</div>
+        <h1>API Hub</h1>
+        <p>Review an OpenAPI 3.0 specification before saving it. Imports never contact servers or enable tools.</p>
+      </div>
+    </header>
+    <div className="hub-grid">
+      <aside className="dashboard-panel">
+        <h2>Upload a specification</h2>
+        <p>JSON or YAML · Up to 256 KiB<br />Remove secrets before uploading.</p>
+        <input aria-label="OpenAPI specification" type="file" accept=".json,.yaml,.yml" disabled={busy}
+          onChange={event => {
+            const file = event.target.files[0];
+            event.target.value = "";
+            if (file) open(file);
+          }} />
+        <h2>Saved revisions</h2>
+        {loading ? <p>Loading saved APIs…</p> : storageError ? <p role="alert">{storageError} Preview is still available.</p>
+          : records.length === 0 && <p>No saved APIs in this workspace.</p>}
+        {records.map(row => <button key={row.id} className="hub-record" disabled={busy}
+          aria-pressed={current?.record?.id === row.id} onClick={() => open(null, row)}>
+          {row.title} · Revision {row.revision}
+        </button>)}
+      </aside>
+      <article className="dashboard-panel" aria-busy={busy}>
+        <div className="dashboard-panel-heading">
+          <div className="eyebrow" role="status">{busy ? "Working…" : current?.record
+            ? "Saved · Revision " + current.record.revision : "Operation preview"}</div>
+          {current?.file && <button className="button button-primary" disabled={busy || loading || !!storageError} onClick={save}>Save API</button>}
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {current ? <Preview spec={current.spec} /> : !error && !busy &&
+          <p>Choose a file or saved revision to inspect its parameters, request bodies and responses.</p>}
+      </article>
+    </div>
+  </section>;
+}

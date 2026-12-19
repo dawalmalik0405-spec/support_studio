@@ -1,4 +1,5 @@
 """Opt-in browser smoke test using installed Chrome with an ephemeral profile."""
+import json
 import os
 from pathlib import Path
 import socket
@@ -38,6 +39,33 @@ await build({
     page.write_text(html.replace(
         "<head>", """<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'">"""
     ), encoding="utf-8")
+    sample = (frontend.parent / "examples/library.json").read_text()
+    (output / "assets/check.js").write_text("""
+let step = 0;
+const observer = new MutationObserver(() => {
+  const nav = [...document.querySelectorAll('nav button')].find(b => b.textContent === 'API Hub');
+  const input = document.querySelector('.api-hub input');
+  const save = document.querySelector('.api-hub .button-primary');
+  const row = document.querySelector('.hub-record');
+  if (!step && nav) {
+    step++;
+    nav.click();
+  } else if (step === 1 && input && row) {
+    step = 3;
+    row.click();
+  } else if (step === 1 && input && !sessionStorage.getItem('uploaded')) {
+    step++;
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([SAMPLE], 'library.json'));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  } else if (step === 2 && save && !save.disabled) {
+    step++;
+    save.click();
+  }
+});
+observer.observe(document, {childList: true, subtree: true, attributes: true});
+""".replace("SAMPLE", json.dumps(sample)), encoding="utf-8")
     files = StaticFiles(directory=output, html=True)
     seen = []
 
@@ -70,7 +98,13 @@ await build({
                 time.sleep(0.05)
             assert server.started
             profile = tmp_path / "browser"
-            for _ in range(2):
+            for run in range(3):
+                if run == 1:
+                    page.write_text(page.read_text(encoding="utf-8").replace(
+                        "</body>", '<script src="/assets/check.js"></script></body>'), encoding="utf-8")
+                if run == 2:
+                    script = output / "assets/check.js"
+                    script.write_text("sessionStorage.setItem('uploaded','1');\n" + script.read_text(), encoding="utf-8")
                 result = subprocess.run([
                     os.environ["STUDIO_TEST_CHROME"], "--headless", "--no-first-run",
                     f"--user-data-dir={profile}", "--disable-background-networking",
@@ -78,7 +112,16 @@ await build({
                     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
                     "--virtual-time-budget=3500", "--dump-dom", origin + "/index.html",
                 ], capture_output=True, check=True, timeout=40)
-                assert b"Your support workspace" in result.stdout
+                if run == 0:
+                    assert b"Your support workspace" in result.stdout
+                else:
+                    assert b"Saved " in result.stdout and b"Revision 1" in result.stdout
+                    assert b"getBook" in result.stdout and b"editBook" in result.stdout
+                    assert seen.count(("/api-hub/imports", 200)) == (2 if run == 1 else 1)
+                    if run == 1:
+                        assert ("/api-hub/preview", 200) in seen
+                    else:
+                        assert any(path.startswith("/api-hub/imports/") and code == 200 for path, code in seen)
                 assert seen[0] == ("/workspace/bootstrap", 200)
                 assert seen.count(seen[0]) == 1
                 assert {("/agents", 200), ("/google/status", 200), ("/whatsapp/config", 200)} <= set(seen)
