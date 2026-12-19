@@ -124,6 +124,8 @@ erDiagram
 
 ### Identity and permissions
 
+Revision 0003 adds a unique phone number ID index alongside the one-connection-per-company constraint. Dashboard saves update the signed workspace's existing row. A conflicting claim returns 409. Legacy bootstrap skips claimed phones. The inbound handler checks for exactly one phone across message changes and one matching connection before signature verification. Mixed batches are rejected. The reply handler checks the queued phone against the current connection. Per-change processing and durable deduplication remain T09.
+
 Platform login is deferred. Restrict management and approvals to a private, operator-controlled interface. Establish one signed workspace session before issuing dashboard reads. Do not create companies on ordinary GET requests. Secure cookie flags, origin and CSRF checks protect state changes. Cookie possession cannot prove reviewer identity. If the private surface cannot be isolated, disable approval execution.
 
 A website deployment reference is public. Resolve it server-side and issue an opaque, expiring, deployment-bound conversation handle. Exact origin checks reduce embedding abuse but cannot authenticate a visitor. WhatsApp maps a verified account and phone to a deployment, then scopes conversation by channel and sender. Neither channel can set its own workspace, grants, agent list or credential reference. Anonymous channels receive public-safe capabilities only.

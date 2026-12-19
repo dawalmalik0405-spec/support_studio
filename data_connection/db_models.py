@@ -269,6 +269,7 @@ class WhatsAppConnection(Base):
     __tablename__ = "whatsapp_connections"
     __table_args__ = (
         UniqueConstraint("company_id", name="uq_whatsapp_connection_company"),
+        Index("uq_whatsapp_phone", "phone_number_id", unique=True),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(

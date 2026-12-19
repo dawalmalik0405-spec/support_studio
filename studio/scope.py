@@ -3,7 +3,8 @@ import os
 from uuid import UUID
 
 from fastapi import HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from data_connection.db_models import Agent, Company, WhatsAppConnection
@@ -43,20 +44,32 @@ def _import_legacy_whatsapp(workspace: Company, db: Session) -> None:
         agent_id = UUID(os.getenv("WHATSAPP_AGENT_ID", ""))
     except ValueError:
         return
-    phone = os.getenv("WHATSAPP_PHONE_NUMBER_ID")
+    phone = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
     access = os.getenv("WHATSAPP_ACCESS_TOKEN")
     secret = os.getenv("META_APP_SECRET")
     verify = os.getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN")
     if not all((phone, access, secret, verify)):
         return
-    if db.scalar(select(WhatsAppConnection.id).where(WhatsAppConnection.company_id == workspace.id)):
+    if db.scalar(select(WhatsAppConnection.id).where(or_(
+        WhatsAppConnection.company_id == workspace.id, WhatsAppConnection.phone_number_id == phone,
+    ))):
         return
     if db.scalar(select(Agent.id).where(Agent.id == agent_id, Agent.company_id == workspace.id)):
-        db.add(WhatsAppConnection(
+        config = WhatsAppConnection(
             company_id=workspace.id,
             agent_id=agent_id,
             phone_number_id=phone,
             encrypted_access_token=encrypt_secret(access),
             encrypted_app_secret=encrypt_secret(secret),
             encrypted_verify_token=encrypt_secret(verify),
-        ))
+        )
+        try:
+            with db.begin_nested():
+                db.add(config)
+                db.flush()
+        except IntegrityError:
+            # Another request may have claimed the workspace or phone first.
+            if not db.scalar(select(WhatsAppConnection.id).where(or_(
+                WhatsAppConnection.company_id == workspace.id, WhatsAppConnection.phone_number_id == phone,
+            ))):
+                raise HTTPException(409, "Could not import WhatsApp settings.") from None

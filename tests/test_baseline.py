@@ -1,4 +1,5 @@
 """D01. Only the fixture-owned cluster can be used by these tests."""
+from importlib import import_module
 from uuid import uuid4
 
 import pytest
@@ -30,7 +31,7 @@ def test_fresh_install_and_rerun(empty_engine, upgrade):
     upgrade()
     upgrade()
     with empty_engine.connect() as conn:
-        assert conn.scalar(sa.text("SELECT version_num FROM alembic_version")) == "0002_api_hub"
+        assert conn.scalar(sa.text("SELECT version_num FROM alembic_version")) == "0003_whatsapp_phone"
         assert set(sa.inspect(conn).get_table_names()) == set(Base.metadata.tables) | {"alembic_version"}
         assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
 
@@ -43,7 +44,7 @@ def test_partial_schema_is_refused(empty_engine, upgrade):
 
 
 def legacy_schema(engine):
-    Base.metadata.create_all(engine, tables=[t for t in Base.metadata.sorted_tables if t.name != "api_connections"])
+    import_module("migrations.versions.0001_baseline").baseline().create_all(engine)
     with engine.begin() as conn:
         for field in ("whatsapp_phone_number", "whatsapp_business_account_id", "whatsapp_phone_number_id"):
             conn.exec_driver_sql(f"ALTER TABLE agents ADD COLUMN {field} VARCHAR(255)")
@@ -60,9 +61,14 @@ def legacy_schema(engine):
 
 def test_legacy_adoption_requires_explicit_consent(empty_engine, upgrade):
     agent_id = legacy_schema(empty_engine)
+    with empty_engine.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE whatsapp_webhook_events (id INTEGER PRIMARY KEY)")
+        conn.exec_driver_sql("CREATE INDEX retired_events ON whatsapp_webhook_events (id)")
+        conn.exec_driver_sql("CREATE TABLE agent_whatsapp_connections (id INTEGER PRIMARY KEY)")
     with pytest.raises(RuntimeError, match="Explicit adoption"):
         upgrade()
     upgrade(adopt=True)
+    assert {"whatsapp_webhook_events", "agent_whatsapp_connections"} <= set(sa.inspect(empty_engine).get_table_names())
     with Session(empty_engine) as db:
         assert db.get(Agent, agent_id).company.company == "Existing"
         assert db.scalar(sa.text("SELECT whatsapp_phone_number FROM agents")) == "fixture"

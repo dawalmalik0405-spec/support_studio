@@ -1,6 +1,8 @@
 """B01, S01 and S03 for the existing dashboard, without provider traffic."""
 from concurrent.futures import ThreadPoolExecutor
 import secrets
+import hmac
+import json
 from uuid import UUID
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -211,3 +213,68 @@ def test_legacy_config_is_imported_on_bootstrap_only(client, sessions, monkeypat
     with sessions() as db:
         stored = db.scalar(select(WhatsAppConnection.encrypted_access_token))
         assert stored != new_value and decrypt_secret(stored) == new_value
+
+
+def phone_config(agent, phone="123"):
+    return {"agent_id": agent, "phone_number_id": phone, "access_token": secrets.token_hex(),
+            "app_secret": secrets.token_hex(), "verify_token": secrets.token_hex()}
+
+
+def test_exclusive_phone_ownership(client, client_factory, sessions, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    other = client_factory()
+    first, second = create_agent(client), create_agent(other)
+    url = "/whatsapp/config"
+    assert client.put(url, json=phone_config(first)).status_code == 200
+    with sessions() as db:
+        original = db.scalar(select(WhatsAppConnection.id))
+    assert client.put(url, json=phone_config(first, " 123 ")).status_code == 200
+    assert other.put(url, json=phone_config(second)).status_code == 409
+    monkeypatch.setenv("WHATSAPP_AGENT_ID", second)
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123")
+    for key in ("WHATSAPP_ACCESS_TOKEN", "META_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"):
+        monkeypatch.setenv(key, secrets.token_hex())
+    assert other.post(BOOT).status_code == 200
+    assert not other.get(url).json()["configured"]
+    assert other.put(url, json=phone_config(second, "456")).status_code == 200
+    assert other.put(url, json=phone_config(second)).status_code == 409
+    assert other.get(url).json()["phone_number_id"] == "456"
+    with sessions() as db:
+        assert db.get(WhatsAppConnection, original).phone_number_id == "123"
+        row = db.scalar(select(WhatsAppConnection).where(WhatsAppConnection.id != original))
+        row.phone_number_id = "123"
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+    assert client.put(url, json=phone_config(first, "789")).status_code == 200
+    with sessions() as db:
+        assert db.get(WhatsAppConnection, original).phone_number_id == "789"
+        assert count(sessions, WhatsAppConnection) == 2
+
+
+def test_webhook_isolates_phone(client, client_factory, monkeypatch):
+    other = client_factory()
+    config = phone_config(create_agent(client))
+    assert client.put("/whatsapp/config", json=config).status_code == 200
+    assert other.put("/whatsapp/config", json=phone_config(create_agent(other), "456")).status_code == 200
+    dispatch = Mock()
+    monkeypatch.setattr(api, "_reply_to_whatsapp_message", dispatch)
+
+    def post(phones, key):
+        changes = [{"value": {"metadata": {"phone_number_id": p},
+                              "messages": [{"type": "text", "from": "fixture", "text": {"body": "hello"}}]}}
+                   for p in phones]
+        raw = json.dumps({"entry": [{"changes": changes}]}).encode()
+        sig = hmac.new(key.encode(), raw, "sha256").hexdigest()
+        return client.post("/whatsapp/webhook", content=raw, headers={"X-Hub-Signature-256": "sha256=" + sig})
+
+    secret = config["app_secret"]
+    assert post(["123", "456"], secret).status_code == 400
+    assert post(["123", None], secret).status_code == 400
+    assert post(["456"], secret).status_code == 401
+    assert post(["999"], secret).status_code == 200
+    dispatch.assert_not_called()
+    assert post(["123"], secret).status_code == 200
+    dispatch.assert_called_once()
+    assert dispatch.call_args.args[-1] == "123"

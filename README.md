@@ -114,7 +114,9 @@ An existing seven-table installation can continue running without a stamp at thi
 
 The online baseline checks schema compatibility and rejects partial installations, ambiguous bindings and mismatched ownership. Three known nullable legacy WhatsApp columns on agents are preserved. A verified existing schema still requires explicit consent. Only after review and authorization use `python -m alembic -x adopt_existing=true upgrade 0001_baseline` to record the revision. If it refuses, resolve the reported conflicts through a separately approved change. Never bypass checks with a blind stamp. Rolling back the application leaves the original tables in place.
 
-After authorized baseline adoption and rehearsal, revision `0002_api_hub` adds the API catalog with `python -m alembic upgrade 0002_api_hub`. Until it is installed, preview works on the seven-table schema but saved APIs and full readiness return 503. Keep the existing database unchanged if the baseline reports duplicate WhatsApp bindings.
+After authorized baseline adoption and rehearsal, `python -m alembic upgrade head` adds the API catalog (0002) and exclusive WhatsApp phone ownership (0003). Baseline comparison leaves the retired `agent_whatsapp_connections` and `whatsapp_webhook_events` tables untouched. If duplicate phone IDs exist, stop, back up and rehearse reconciliation on a restored copy. Confirm the owner before removing a redundant binding. Never infer ownership from recency.
+
+Use the original browser profile for WhatsApp settings. Saving the same phone ID updates that workspace’s connection. Another workspace receives HTTP 409. Do not clear cookies to resolve a conflict. A new browser profile cannot reclaim the existing connection.
 
 ### 6. Start the app
 

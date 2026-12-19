@@ -2,7 +2,7 @@
 
 **Baseline recorded 19 December 2026 · branch main · application revision a5095be**
 
-**Status** — T02 verified on disposable storage. API Hub supports OpenAPI 3.0 preview and workspace revisions. No application database was migrated or stamped. The existing WhatsApp binding conflict still blocks adoption and catalog saves there. No login or deployment was added.
+**Status** — T02 and the approved WhatsApp phone ownership repair are complete. The local database is at 0003 with the API catalog and one exclusive phone binding. No login or deployment was added.
 
 [Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
 
@@ -17,7 +17,13 @@
 | Conditional P1 | T10 dependency suggestions and T11 cards/tables only after P0 is stable. |
 | Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
 
-**Planning budget** — T01 took about 13 minutes and T02 about 10 minutes active and elapsed within its two-hour allocation. Assuming a continuous 38-hour window from T01, about 3 h 12 min elapsed including the gap between tasks, leaving about 34 h 48 min. Remaining scheduled work is 18.75 P0 hours and 1.75 conditional P1 hours. Preserve breaks and the four-hour buffer. Actual submission time is unconfirmed.
+**Planning budget** — T01 took about 13 minutes, T02 about 10 minutes and the approved ownership repair about 8 minutes including testing and rehearsal. About 34 h 15 min remain on a continuous 38-hour clock from T01, including gaps between tasks. Retain the conservative 18.75 P0 and 1.75 conditional P1 hours, breaks and four-hour buffer. Submission time is unconfirmed.
+
+## WhatsApp ownership repair · 19 December 2026
+
+- The operator selected the newer dashboard workspace. Created an encrypted local custom-format PostgreSQL backup under ignored `data/backups/` using the existing Fernet key. Keep the original key available separately. The first temporary cluster startup timed out on Windows output capture. Stopped that cluster, corrected output handling and successfully rehearsed twice on restored copies.
+- In a single local transaction, compared both records with the backup, removed only the older connection, aligned the missing agents status default, ran checked baseline adoption and applied 0002 and 0003. Retained both agents and workspaces, sources, documents, Drive data, older unmanaged tables and the selected connection unchanged. Separate read-only verification found one binding, the correct agent, a unique phone index and eight queryable managed tables.
+- Updated `app.py`, ORM index, `studio/scope.py`, baseline comparison, migration 0003, workspace and baseline tests and project docs. SQLite passed 46 with Chrome skipped. Disposable PostgreSQL and Chrome passed 47. Signed fixture dispatch used a mock. No live Meta send, production server restart or RAG reconciliation. The existing Google SDK support warning remains.
 
 ## T02 verification · 19 December 2026
 
@@ -59,11 +65,11 @@ No live Google or Meta API exchange, provider mutation, paid provisioning, exter
 | Finding | Evidence and release impact | Owner task |
 |---|---|---|
 | Local management boundary | T01 fixed company creation on reads. A signed session cannot establish operator identity. Restrict public ingress to approved paths. | T13 |
-| Existing data and startup | Import-time DDL is gone. The existing duplicate binding blocks safe adoption until resolved. Normal RAG startup still reconciles local uploads. | T07, T09 |
+| Existing data and startup | Local adoption completed. Normal RAG startup still reconciles local uploads. | T07 |
 | Invalid updates | Explicit null name produced 500. The UI lacks an editor and an enforced publish lifecycle. | T04 |
 | Offline retrieval and stale content | Unavailable files stayed searchable. Empty replacements reported success while old text remained. Repetition produced duplicate chunk IDs. A parent and nested root recorded only one membership. | T07 |
 | Knowledge isolation | Shared vector collection, global CLI, process-local caches and incomplete source connection binding. Blank-image OCR returned no text. | T07 |
-| WhatsApp misrouting | Saving B invalidated A's verification. Duplicate phone IDs were accepted. Two phone IDs in a synthetic batch used one agent. Replay doubled mock sends. | T09 |
+| WhatsApp routing | Exclusive phone ownership enforced and mixed batches rejected. Multi-workspace challenge selection, processing each change independently and durable replay protection remain open. | T09 |
 | Transport and logging | Local HTTP OAuth settings, process-local state, raw exception exposure and limited request budgets. No general policy or controlled HTTP executor. | T01, T03, T06, T12, T13 |
 | Deployment | No container or CI configuration. Docker and Podman were not available on PATH. Fixed-port Windows model binaries require a hosting decision. | T01, T13 |
 
@@ -77,7 +83,7 @@ No live Google or Meta API exchange, provider mutation, paid provisioning, exter
 
 ## External blockers and decisions
 
-1. **Scope** — T02 is complete. T03 needs separate approval. Resolve the legacy adoption conflict before applying later revisions to existing data. Fresh disposable databases can proceed independently.
+1. **Scope** — T02 and its approved database repair are complete. T03 needs separate approval.
 2. **Clock and capacity** are assumed. Confirm remaining elapsed time when starting. Drop conditional work before sacrificing release checks.
 3. **Two demo applications** need controlled, reachable API specifications and permission to run safe requests. Library catalog and facilities scheduling are proposed examples. Their availability has not been verified.
 4. **Provider acceptance** needs an approved Google test account, Meta test phone and recipient, callback and permission for live exchanges. Real deliveries and external effects need explicit authorization.
@@ -92,5 +98,6 @@ No live Google or Meta API exchange, provider mutation, paid provisioning, exter
 | 2026-12-19 | Documentation setup | Added AGENTS.md, PROJECT_SPEC.md, ARCHITECTURE.md, TASKS.md, PROGRESS.md and TEST_PLAN.md. No implementation, installation, deployment or commit. |
 | 2026-12-19 | T01 | Verified isolated startup, readiness, scoped workspace bootstrap, additive migration baseline and tests. Updated operator guidance, architecture and verification plan. |
 | 2026-12-19 | T02 | Verified bounded OpenAPI upload, preview and isolated revision storage. Updated the migration, test plan and operator walkthrough. |
+| 2026-12-19 | T02 follow-up | Reconciled phone ownership and migrated the local database after restoration rehearsal. |
 
 **After each implementation attempt** update this document and TASKS.md. Append task ID, date, actual elapsed and active hours, files changed, executed checks, observed results, evidence type, remaining blockers, next task and revised budget. Preserve failed or skipped results until superseded by a specific verified run. Record the commit only when authorized and created.

@@ -19,7 +19,7 @@ from googleapiclient.errors import HttpError
 from google.auth.transport.requests import Request as GoogleRequest
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from data_connection.db import SessionLocal, get_db
 from data_connection.db_models import (
@@ -863,6 +863,14 @@ def save_whatsapp_config(
     phone_number_id = body.phone_number_id.strip()
     if not phone_number_id:
         raise HTTPException(status_code=400, detail="Phone Number ID is required.")
+    if len(phone_number_id) > 255 or not phone_number_id.isascii() or not phone_number_id.isdecimal():
+        raise HTTPException(400, "Enter a numeric Phone Number ID.")
+
+    if db.scalar(select(WhatsAppConnection.id).where(
+        WhatsAppConnection.phone_number_id == phone_number_id,
+        WhatsAppConnection.company_id != workspace.id,
+    )):
+        raise HTTPException(409, "This Phone Number ID is already connected to another workspace.")
 
     config = db.scalar(
         select(WhatsAppConnection).where(WhatsAppConnection.company_id == workspace.id)
@@ -892,7 +900,11 @@ def save_whatsapp_config(
         if body.verify_token.strip():
             config.encrypted_verify_token = encrypt_secret(body.verify_token.strip())
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "WhatsApp settings conflict. Reload and check the Phone Number ID.") from None
     return {"configured": True, "agent_id": str(agent.id), "phone_number_id": phone_number_id}
 
 
@@ -920,7 +932,7 @@ def _send_whatsapp_text(
         logger.exception("WhatsApp Cloud API failed to send a reply: %s", exc)
 
 
-def _reply_to_whatsapp_message(connection_id: str, sender: str, message: str) -> None:
+def _reply_to_whatsapp_message(connection_id: str, sender: str, message: str, expected_phone: str | None = None) -> None:
     """Run the same per-agent RAG path used by the platform's test chat."""
     db = SessionLocal()
     try:
@@ -931,7 +943,7 @@ def _reply_to_whatsapp_message(connection_id: str, sender: str, message: str) ->
             return
 
         config = db.get(WhatsAppConnection, connection_uuid)
-        if config is None:
+        if config is None or (expected_phone is not None and config.phone_number_id != expected_phone):
             logger.error("WhatsApp reply skipped: saved connection was not found.")
             return
         agent = db.scalar(select(Agent).where(
@@ -1004,25 +1016,33 @@ async def receive_whatsapp_webhook(request: Request, background_tasks: Backgroun
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid webhook JSON.") from exc
 
-    phone_number_id = next(
-        (
-            change.get("value", {}).get("metadata", {}).get("phone_number_id")
-            for entry in payload.get("entry", [])
-            for change in entry.get("changes", [])
-            if change.get("value", {}).get("metadata", {}).get("phone_number_id")
-        ),
-        None,
-    )
-    if not phone_number_id:
+    try:
+        values = [change.get("value", {}) for entry in payload.get("entry", [])
+                  for change in entry.get("changes", [])]
+        phones = set()
+        for value in values:
+            phone = value.get("metadata", {}).get("phone_number_id")
+            if phone is None and not value.get("messages"):
+                continue
+            if not isinstance(phone, str) or not phone:
+                raise ValueError
+            phones.add(phone)
+    except (AttributeError, TypeError, ValueError):
+        raise HTTPException(400, "Invalid webhook routing metadata.") from None
+    if not phones:
         return {"status": "ok"}
+    if len(phones) != 1:
+        raise HTTPException(400, "Mixed WhatsApp phone bindings.")
+    phone_number_id = phones.pop()
 
     db = SessionLocal()
     try:
-        config = db.scalar(
-            select(WhatsAppConnection).where(
-                WhatsAppConnection.phone_number_id == str(phone_number_id)
-            )
-        )
+        matches = db.scalars(select(WhatsAppConnection).where(
+            WhatsAppConnection.phone_number_id == phone_number_id
+        ).limit(2)).all()
+        if len(matches) > 1:
+            raise HTTPException(409, "Ambiguous WhatsApp binding.")
+        config = matches[0] if matches else None
         if config is None:
             logger.warning("WhatsApp webhook received for an unconfigured phone number.")
             return {"status": "ok"}
@@ -1049,7 +1069,7 @@ async def receive_whatsapp_webhook(request: Request, background_tasks: Backgroun
                 text = (message.get("text") or {}).get("body", "").strip()
                 if sender and text:
                     background_tasks.add_task(
-                        _reply_to_whatsapp_message, connection_id, sender, text
+                        _reply_to_whatsapp_message, connection_id, sender, text, phone_number_id
                     )
 
     return {"status": "ok"}

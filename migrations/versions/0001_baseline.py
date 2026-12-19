@@ -130,7 +130,14 @@ def validate_existing(connection, schema):
             raise RuntimeError(f"Unexpected primary key on {name}.")
 
     allowed = {"whatsapp_phone_number", "whatsapp_phone_number_id", "whatsapp_business_account_id"}
-    migration = MigrationContext.configure(connection, opts={"compare_server_default": True})
+    # Retired WhatsApp tables are independent of the managed seven-table schema.
+    # Leave them and their indexes untouched while checking all managed objects.
+    def include_name(name, kind, parents):
+        return kind != "table" or name not in {"agent_whatsapp_connections", "whatsapp_webhook_events"}
+
+    migration = MigrationContext.configure(connection, opts={
+        "compare_server_default": True, "include_name": include_name,
+    })
     for diff in compare_metadata(migration, schema):
         if isinstance(diff, tuple) and diff[0] == "remove_column" and diff[2] == "agents":
             column = diff[3]
