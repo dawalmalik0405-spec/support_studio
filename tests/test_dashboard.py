@@ -150,7 +150,7 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                 time.sleep(0.05)
             assert server.started
             profile = tmp_path / "browser"
-            for run in range(5):
+            for run in range(6):
                 if run == 1:
                     page.write_text(page.read_text(encoding="utf-8").replace(
                         "</body>", '<script src="/assets/check.js"></script></body>'), encoding="utf-8")
@@ -200,15 +200,61 @@ new MutationObserver(() => {
   }
 }).observe(document, {childList:true,subtree:true,attributes:true});
 """, encoding="utf-8")
+                if run == 5:
+                    fetch.reset_mock()
+                    fetch.return_value = b'{"results":[{"title":"Search fixture"}]}'
+                    doc = json.loads((frontend.parent / "examples/tavily-search.openapi.json").read_text())
+                    doc["paths"]["/items"] = {"delete": {"responses": {"204": {"description": "Deleted"}}}}
+                    script.write_text("""
+let stage = 0;
+function fill(input, value) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+new MutationObserver(() => {
+  const find = text => [...document.querySelectorAll('button')].find(b => b.textContent === text && !b.disabled);
+  const input = document.querySelector('.api-hub input[type=file]');
+  const token = document.querySelector('.api-connection input[type=password]');
+  if (!stage && find('API Hub')) {
+    stage++; find('API Hub').click();
+  } else if (stage === 1 && input) {
+    stage++;
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([SAMPLE], 'search.json'));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  } else if (stage === 2 && find('Save API')) {
+    stage++; find('Save API').click();
+  } else if (stage === 3 && token && token.placeholder.includes('Bearer')) {
+    stage++; fill(token, 'synthetic-search-credential');
+    queueMicrotask(() => find('Connect API').click());
+  } else if (stage === 4 && find('Test')) {
+    stage++; find('Test').click();
+  } else if (stage === 5 && find('Run test')) {
+    stage++;
+    fill(document.querySelector('.tool-row input[type=text]'), 'fixture');
+    fill(document.querySelector('.tool-row input[type=number]'), '2');
+    queueMicrotask(() => find('Run test').click());
+  } else if (stage === 6 && document.body.textContent.includes('Search fixture')) {
+    stage++; find('Preview request').click();
+  } else if (stage === 7 && find('Validate request')) {
+    stage++; find('Validate request').click();
+  }
+}).observe(document, {childList:true,subtree:true,attributes:true});
+""".replace("SAMPLE", json.dumps(json.dumps(doc))), encoding="utf-8")
                 result = subprocess.run([
                     os.environ["STUDIO_TEST_CHROME"], "--headless", "--no-first-run",
                     f"--user-data-dir={profile}", "--disable-background-networking",
                     "--disable-sync", "--no-default-browser-check", "--disable-extensions",
                     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-                    "--virtual-time-budget=3500", "--dump-dom", origin + "/index.html",
+                    "--disable-gpu", "--virtual-time-budget=10000", "--dump-dom", origin + "/index.html",
                 ], capture_output=True, check=True, timeout=40)
                 if run == 0:
                     assert b"Your support workspace" in result.stdout
+                elif run == 5:
+                    assert b"Nothing sent" in result.stdout, [code for _, code in seen]
+                    fetch.assert_awaited_once()
+                    assert fetch.await_args.args[-1] == {"query": "fixture", "max_results": 2}
                 elif run == 4:
                     assert b"Validated GET response" in result.stdout, [code for _, code in seen]
                     fetch.assert_awaited_with("http://127.0.0.1:8001", "/api/health", "", "")
@@ -217,7 +263,7 @@ new MutationObserver(() => {
                     assert b"getBook" not in result.stdout
                     assert sum(path.startswith("/api-hub/imports/") and code == 200 for path, code in seen) == 2
                 else:
-                    assert b"Saved " in result.stdout and b"Revision 1" in result.stdout
+                    assert b"Saved " in result.stdout and b"Revision 1" in result.stdout, (run, [s for _, s in seen])
                     assert b"getBook" in result.stdout and b"editBook" in result.stdout
                     assert seen.count(("/api-hub/imports", 200)) == (2 if run == 1 else 1)
                     if run == 1:

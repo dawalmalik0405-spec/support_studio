@@ -15,7 +15,7 @@ from data_connection.secret_encryption import decrypt_secret
 from studio.api_hub.reader import decode
 from studio.api_hub.routes import storage, workspace
 from studio.models import ApiConnection, Tool, ToolCredential
-from studio.policy.reads import check_contract, destination, project, request_path
+from studio.policy.reads import check_contract, destination, project, request_body, request_path
 from studio.policy import local
 from . import transport
 from .detection import suggest
@@ -40,12 +40,13 @@ class Edit(Revision):
 
 class Trial(Revision):
     arguments: dict[str, str | int | float | bool] = Field(max_length=64)
+    body: dict | None = Field(None, max_length=64, repr=False)
 
 
 class Connection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     base: str | None = Field(min_length=1, max_length=512)
-    auth: Literal["public", "api_key"] | None = None
+    auth: Literal["public", "api_key", "bearer"] | None = None
     header: str | None = Field(None, max_length=64)
     key: str | None = Field(None, pattern=r"^[!-~]+$", max_length=4096, repr=False)
     revisions: dict[str, Annotated[int, Field(gt=0)]] = Field(min_length=1, max_length=100)
@@ -123,19 +124,28 @@ def remove(tool_id: UUID, company: UUID = Depends(workspace), request: Revision 
     return {"deleted": True}
 
 
+@router.post("/{tool_id}/preview")
+def preview(tool_id: UUID, company: UUID = Depends(workspace), request: Trial = Depends(body(Trial)),
+            db: Session = Depends(storage)):
+    _, _, op, _ = owned(db, company, tool_id, request.revision)
+    payload = request_body(op, request.body)
+    path = request_path("", op, request.arguments)
+    return {"method": op["method"], "path": path, "body": payload, "sent": False}
+
+
 @router.post("/{tool_id}/test")
 def trial(tool_id: UUID, company: UUID = Depends(workspace), request: Trial = Depends(body(Trial)),
           db: Session = Depends(storage)):
-    return dashboard_get(db, company, tool_id, request, detect=False)
+    return dashboard_read(db, company, tool_id, request, detect=False)
 
 
 @router.post("/{tool_id}/detect")
 def detect_response(tool_id: UUID, company: UUID = Depends(workspace), request: Trial = Depends(body(Trial)),
                     db: Session = Depends(storage)):
-    return dashboard_get(db, company, tool_id, request, detect=True)
+    return dashboard_read(db, company, tool_id, request, detect=True)
 
 
-def dashboard_get(db, company, tool_id, request, *, detect):
+def dashboard_read(db, company, tool_id, request, *, detect):
     tool, doc, op, credential = owned(db, company, tool_id, request.revision)
     # Private dashboard diagnostics only. Never use this route for agent dispatch.
     header, schema = check_contract(doc, op, tool, allow_missing=detect)
@@ -148,6 +158,7 @@ def dashboard_get(db, company, tool_id, request, *, detect):
     else:
         host, prefix = destination(tool.approved_base)
     path = request_path(prefix, op, request.arguments)
+    payload = request_body(op, request.body)
     secret = ""
     if header:
         try:
@@ -159,7 +170,10 @@ def dashboard_get(db, company, tool_id, request, *, detect):
     started = monotonic()
     trace_id = uuid4()
     try:
-        raw = from_thread.run(transport.fetch, host, path, header, secret)
+        if op["method"] == "POST":
+            raw = from_thread.run(transport.fetch, host, path, header, secret, payload)
+        else:
+            raw = from_thread.run(transport.fetch, host, path, header, secret)
         try:
             sample = decode(raw, "application/json")
             output = suggest(sample) if detect else project(sample, schema)

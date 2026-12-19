@@ -8,6 +8,8 @@ This plan separates implemented checks from future release gates. See [PROGRESS.
 
 ## Environments and evidence
 
+**T03 read POST and preview** — Use the Tavily subset and a temporary HTTPS server with a test certificate. Verify bearer delivery, JSON content type, query and result limit, response projection, switched-off testing, stale revision, foreign workspace and destination substitution denial. Exercise a manually selected bearer header and removal. Validate create, replace, partial update and delete with synthetic inputs. Assert no transport use for previews or denied test and detection calls. In Chrome, connect a saved search, submit generated fields and preview DELETE. Only the browser transport is mocked in that flow. Never use live provider secrets in this suite.
+
 **Response detection** — Verify the local and authenticated HTTPS GET paths, stale and foreign tool denials, missing credentials, invalid arguments and write denial, bounded inference, malformed data, omitted sensitive fields, no changes before confirmation and projected output after saving. Chrome cancels the first suggestion, detects again, confirms and tests.
 
 **Connection options** — Exercise 3.1 nullable types and multipart metadata in JSON and YAML. Test missing schemas, malformed edits and projection, API key rotation and header denial, live fixture GET requests, normal-mode loopback denial, exact development registration and disabled agent access. Chrome verifies local selection, schema editing and one-click testing with a mocked transport.

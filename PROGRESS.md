@@ -2,7 +2,7 @@
 
 **Baseline recorded 19 December 2026 · branch main · application revision a5095be**
 
-**Status** — T03 response detection verified. The local database is at 0005. Normal startup blocks local destinations. Development mode permits explicit dashboard GET tests. The already-running backend needs a restart to pick up the detection route.
+**Status** — T03 now supports Tavily Search and request previews. Restart any running backend and refresh the dashboard. No migration after 0005 is needed. Local development connections remain GET-only.
 
 [Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
 
@@ -17,7 +17,14 @@
 | Conditional P1 | T10 dependency suggestions and T11 cards/tables only after P0 is stable. |
 | Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
 
-**Planning budget** — About 23 hours remain under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 16.25 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+**Planning budget** — About 22 hours remain under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 16.25 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+
+## T03 methods · 20 December 2026
+
+- Final disposable PostgreSQL suite passed all 70 tests including Chrome with a temporary Vite build and mocked browser transport. Local HTTPS verified request delivery independently. Frontend lint passed. Existing Google SDK Python support warning remains.
+- About 10 minutes elapsed including isolated checks. Updated Tools JSX, read policy, tool service, routes, transport, dashboard and tools tests, operator and design documentation. Included the verified Tavily example. Reused the encrypted credential store. No application database changes.
+- Added a reviewed Search POST with a bounded JSON body, bearer configuration and generated fields. Create, replace, patch and delete remain validation-only per operator choice. No upstream calls during previews. No live provider or agent delivery tested.
+- Windows blocked disposable PostgreSQL setup in the restricted shell. Isolated runs outside it succeeded. Chrome intermittently produced a blank page during the existing library flow. Increased its time budget and disabled GPU rendering. Standalone browser checks passed on SQLite and PostgreSQL. T04 remains next pending approval.
 
 ## Response detection · 20 December 2026
 

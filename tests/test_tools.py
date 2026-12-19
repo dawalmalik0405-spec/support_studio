@@ -119,15 +119,19 @@ def test_custom_auth(client, applications):
     assert connect(auth="api_key", header="X-New-Key").status_code == 422
     assert connect(auth="public").status_code == 200
     assert not read(client, catalog)["credential_saved"]
+    assert connect(auth="bearer", key=key).status_code == 200
+    server.header, server.expected = "Authorization", "Bearer " + key
+    assert invoke(client, read(client, catalog), {}).status_code == 200
+    assert connect(auth="public").status_code == 200
     server.expected = None
     assert invoke(client, read(client, catalog), {}).status_code == 200
-    assert server.hits == [("/api/health", True), ("/api/health", True)]
+    assert server.hits == [("/api/health", True)] * 3
 
 
 def save(client, filename="library.json"):
     client.post("/workspace/bootstrap")
     response = client.post("/api-hub/imports", content=(EXAMPLES / filename).read_bytes(),
-                           headers={"Content-Type": "application/" + filename.split(".")[1]})
+                           headers={"Content-Type": "application/" + filename.rsplit(".", 1)[1]})
     assert response.status_code == 200
     return "/tools/catalog/" + response.json()["id"]
 
@@ -341,7 +345,7 @@ def test_address_policy(monkeypatch):
 def applications(tmp_path, monkeypatch):
     servers = {}
     trusted = ssl.create_default_context()
-    hosts = ("library.invalid", "rooms.invalid")
+    hosts = ("library.invalid", "rooms.invalid", "api.tavily.com")
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hosts[0])])
     now = datetime.now(timezone.utc)
@@ -360,6 +364,11 @@ def applications(tmp_path, monkeypatch):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
+
+        def do_POST(self):
+            self.server.payloads.append((self.headers["Content-Type"], json.loads(
+                self.rfile.read(int(self.headers["Content-Length"])))))
+            self.do_GET()
 
         def do_GET(self):
             app = self.server
@@ -383,6 +392,7 @@ def applications(tmp_path, monkeypatch):
             server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
             server.socket = ctx.wrap_socket(server.socket, server_side=True)
             server.hits = []
+            server.payloads = []
             server.status = 200
             servers[host] = server
             Thread(target=server.serve_forever, daemon=True).start()
@@ -391,6 +401,72 @@ def applications(tmp_path, monkeypatch):
         for server in servers.values():
             server.shutdown()
             server.server_close()
+
+
+def test_search_https(client, applications, client_factory):
+    catalog = save(client, "tavily-search.openapi.json")
+    row = read(client, catalog)
+    assert row["eligible"] and row["declared_header"] == "Authorization"
+    server = applications["api.tavily.com"]
+    secret = secrets.token_hex()
+    server.header, server.expected = "Authorization", "Bearer " + secret
+    server.body = b'{"results":[{"title":"Synthetic","private":"hidden"}]}'
+    config = {"revisions": {row["id"]: 1}, "credentials": {"bearerAuth": secret}}
+    for base in ("https://library.invalid", "https://api.tavily.com/other"):
+        assert client.put(catalog + "/connection", json=dict(config, base=base)).status_code == 403
+    result = client.put(catalog + "/connection", json=dict(config, base="https://api.tavily.com/"))
+    assert result.status_code == 200 and secret not in result.text
+    row = result.json()[0]
+    assert not row["enabled"] and not row["blocked"] and row["credential_saved"]
+    route = url(row) + "/test"
+    request = {"revision": row["revision"], "arguments": {}, "body": {"query": "sample", "max_results": 2}}
+    other = client_factory()
+    other.post("/workspace/bootstrap")
+    assert other.post(route, json=request).status_code == 404
+    for payload in (None, {}, {"query": 1}, {"query": " "}, {"query": "sample", "max_results": 6},
+                    {"query": "sample", "url": "other"}):
+        assert client.post(route, json=dict(request, body=payload)).status_code == 422
+    assert server.hits == []
+    result = client.post(route, json=request)
+    assert result.json()["result"] == {"results": [{"title": "Synthetic"}]}
+    assert server.hits == [("/search", True)]
+    assert server.payloads == [("application/json", request["body"])]
+    assert patch(client, row, enabled=True).json()["enabled"]
+    assert client.post(route, json=request).status_code == 409
+    assert len(server.hits) == 1
+
+
+@pytest.mark.parametrize("method", ["post", "put", "patch", "delete"])
+def test_preview_only(client, client_factory, monkeypatch, method):
+    fetch = AsyncMock()
+    monkeypatch.setattr(transport, "fetch", fetch)
+    doc = json.loads((EXAMPLES / "library.json").read_bytes())
+    path = doc["paths"]["/books/{id}"]
+    del path["get"]
+    operation = path.pop("put")
+    path[method] = operation
+    payload = {"book": {"title": "Fixture"}}
+    if method == "delete":
+        del operation["requestBody"]
+        payload = None
+    client.post("/workspace/bootstrap")
+    saved = client.post("/api-hub/imports", json=doc).json()
+    row = client.get("/tools/catalog/" + saved["id"]).json()[0]
+    assert row["previewable"] and not row["eligible"]
+    data = {"revision": 1, "arguments": {"path.id": 2}, "body": payload}
+    route = url(row) + "/preview"
+    assert client.post(route, json=data).json() == {
+        "method": method.upper(), "path": "/books/2", "body": payload, "sent": False}
+    other = client_factory()
+    other.post("/workspace/bootstrap")
+    assert other.post(route, json=data).status_code == 404
+    assert client.post(route, json=dict(data, revision=2)).status_code == 409
+    assert client.post(route, json=dict(data, arguments={})).status_code == 422
+    assert client.post(route, json=dict(data, body={"book": {"title": "a", "extra": 1}})).status_code == 422
+    for action in ("/test", "/detect"):
+        assert client.post(url(row) + action, json=data).status_code == 403
+    assert patch(client, row, enabled=True).status_code == 403
+    fetch.assert_not_called()
 
 
 def test_real_https_reads(client, sessions, applications):

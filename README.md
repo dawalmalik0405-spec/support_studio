@@ -158,12 +158,16 @@ Revision `0005_tool_options` is required. On an authorized, backed-up older inst
 
 Use the private dashboard to connect a trusted HTTPS service once for each saved API revision. No terminal step is required.
 
-1. Under **Tools**, review the listed GET paths and confirm the HTTPS base URL independently. Include a fixed path prefix if needed. Omit credentials, query strings and operation paths. A detected server is only a suggestion.
-2. Select **Public API** for anonymous operations or **API Key** for a shared header. Check all listed GET paths before attaching a key. Use a restricted key header such as `X-API-Key` or `X-Service-Token`. Existing bearer or multiple declared schemes keep their dedicated fields. Click **Connect API**. Connecting validates the destination and saves settings. It does not verify upstream credentials.
-3. Leave the switch off. Click **Test**, enter the arguments and choose **Run test** to send a real GET. Review the response and elapsed time. Testing does not grant agent access. Use the switch for workspace availability. Per-agent permissions are a separate task.
+1. Under **Tools**, review the listed read operations and confirm the HTTPS base URL independently. Include a fixed path prefix if needed. Omit credentials, query strings and operation paths. A detected server is only a suggestion.
+2. Select **Public API** for anonymous operations, **API Key** for a shared header or **Bearer Token** for bearer authentication. Check all listed paths before attaching a key. Use a restricted key header such as `X-API-Key` or `X-Service-Token`. Existing bearer or multiple declared schemes keep their dedicated fields. Click **Connect API**. Connecting validates the destination and saves settings. It does not verify upstream credentials.
+3. Leave the switch off. Click **Test**, enter the arguments and choose **Run test** to send a real read request. Review the response and elapsed time. Testing does not grant agent access. Use the switch for workspace availability. Per-agent permissions are a separate task.
 4. **Change connection** lets you update the URL or disconnect. Saving resets switches. Changing servers or disconnecting clears old credentials. A blank credential on the same server preserves the stored value. Use **Disconnect** to block further dashboard tests too.
 
-The sample hosts are fictional. Leave them unapproved. Run `python -m pytest -q tests/test_tools.py` to try the temporary services with synthetic data. Regular startup rejects local addresses.
+For Tavily, reopen the saved Search revision or import [the Search subset](examples/tavily-search.openapi.json). Confirm the exact base `https://api.tavily.com`. Enter the key in **Bearer Token** without a prefix and choose **Connect API**. Use **Test**, set `body.query` and optionally `body.max_results` (1–5), then **Run test**. This sends a real search and may consume provider credits. Other POST destinations require separate backend policy review.
+
+For supported POST writes, PUT, PATCH and DELETE, choose **Preview request**. Use synthetic values, with JSON for nested objects or arrays. **Validate request** checks the method, path, arguments and body in Support Studio. It sends nothing upstream and uses no saved credentials. **Delete** in the tool controls removes the tool from the catalog.
+
+The library and meeting room sample hosts are fictional. Leave them unapproved. Run `python -m pytest -q tests/test_tools.py` to try the temporary services with synthetic data. Regular startup rejects local addresses.
 
 ### Test a local backend
 

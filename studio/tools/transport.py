@@ -1,12 +1,13 @@
 """Direct, pinned TLS. No proxy inheritance, redirect handling or retries."""
 import asyncio
+import json
 import socket
 import ssl
 
 from fastapi import HTTPException
 import h11
 
-from studio.policy.reads import public_address
+from studio.policy.reads import public_address, validate_read_payload
 from studio.policy import local
 
 
@@ -23,7 +24,15 @@ async def connect(address, host):
                                          server_hostname=host, ssl_handshake_timeout=3)
 
 
-async def fetch(host, path, header, secret):
+async def fetch(host, path, header, secret, payload=None):
+    body = None
+    if payload is not None:
+        if not secret:
+            raise HTTPException(403, "Missing POST credential.")
+        validate_read_payload(host, path, header, payload)
+        body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()
+        if len(body) > 16384:
+            raise HTTPException(413, "Body too large.")
     try:
         async with asyncio.timeout(8):
             if local.matches(host):
@@ -40,7 +49,12 @@ async def fetch(host, path, header, secret):
                 if header:
                     headers.append((header, ("Bearer " if header == "Authorization" else "") + secret))
                 protocol = h11.Connection(h11.CLIENT, max_incomplete_event_size=16384)
-                writer.write(protocol.send(h11.Request(method="GET", target=path, headers=headers)))
+                if body is not None:
+                    headers.extend([("Content-Type", "application/json"), ("Content-Length", str(len(body)))])
+                method = "POST" if body is not None else "GET"
+                writer.write(protocol.send(h11.Request(method=method, target=path, headers=headers)))
+                if body is not None:
+                    writer.write(protocol.send(h11.Data(data=body)))
                 writer.write(protocol.send(h11.EndOfMessage()))
                 await writer.drain()
                 data = bytearray()

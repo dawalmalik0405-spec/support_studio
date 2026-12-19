@@ -7,7 +7,8 @@ from studio.models import ApiConnection, Tool, ToolCredential
 from studio.api_hub.importer import schema
 from studio.api_hub.reader import read_document
 from studio.policy import local
-from studio.policy.reads import api_key_header, check_contract, destination, missing_output, supported_schema
+from studio.policy.reads import (api_key_header, check_contract, check_read_post, destination,
+                                 input_contract, missing_output, supported_schema)
 
 
 def owned(db, company, tool_id, revision):
@@ -29,8 +30,11 @@ def describe(tool, doc, op, credential):
     reason = ""
     header = ""
     eligible = False
+    previewable = False
     can_detect = False
     try:
+        input_contract(op)
+        previewable = op["method"] != "GET"
         header, output = check_contract(doc, op, tool, allow_missing=True)
         eligible = True
         if local.matches(tool.approved_base):
@@ -48,7 +52,7 @@ def describe(tool, doc, op, credential):
     return dict(id=tool.id, operation_id=tool.operation_id, revision=tool.revision, name=tool.name,
                 description=tool.description, enabled=tool.enabled, blocked=reason,
                 destination=tool.approved_base, header=header, credential_saved=bool(credential),
-                eligible=eligible, can_detect=can_detect,
+                eligible=eligible, can_detect=can_detect, previewable=previewable and not eligible,
                 scheme=next(iter(op["security"][0]), None) if header and op["security"] else None,
                 local_base=local.available(op) if eligible else None, local_only=local.matches(tool.approved_base),
                 needs_schema=eligible and missing_output(op), response_schema=tool.response_schema,
@@ -56,7 +60,7 @@ def describe(tool, doc, op, credential):
 
 
 def connect_catalog(db, company, connection_id, request, verify_host):
-    """Confirm the reviewed GET set atomically. Never transfer credentials between destinations."""
+    """Confirm reviewed reads atomically. Never transfer credentials between destinations."""
     doc = db.scalar(select(ApiConnection.definition).where(
         ApiConnection.company_id == company, ApiConnection.id == connection_id))
     if not doc:
@@ -80,6 +84,8 @@ def connect_catalog(db, company, connection_id, request, verify_host):
             continue
         if is_local and not local.available(op):
             continue
+        if base and op["method"] == "POST":
+            check_read_post(base, op, header)
         supported[tool] = next(iter(op["security"][0])) if header else None
     if is_local and (not supported or request.auth != "public"):
         raise HTTPException(403, "Only explicitly allowed public local GETs can be tested.")
@@ -89,9 +95,12 @@ def connect_catalog(db, company, connection_id, request, verify_host):
         raise HTTPException(422, "Unexpected credential scheme.")
     if request.auth is not None and (request.credentials or not base):
         raise HTTPException(422, "Invalid authentication settings.")
-    if request.auth != "api_key" and (request.header or request.key):
-        raise HTTPException(422, "Choose API Key to configure credentials.")
+    if ((request.auth != "api_key" and request.header)
+            or (request.auth not in ("api_key", "bearer") and request.key)):
+        raise HTTPException(422, "Invalid credential settings.")
     custom = api_key_header(request.header) if request.auth == "api_key" else None
+    if request.auth == "bearer":
+        custom = "Authorization"
     saved = {c.tool_id: c for c in db.scalars(select(ToolCredential).where(
         ToolCredential.company_id == company, ToolCredential.tool_id.in_([t.id for t in supported])))}
     for tool, scheme in supported.items():
@@ -99,12 +108,14 @@ def connect_catalog(db, company, connection_id, request, verify_host):
         declared = check_contract(doc, ops[tool.operation_id], allow_missing=True)[0]
         if request.auth == "public" and declared:
             raise HTTPException(422, "The specification requires a credential.")
+        if custom == "Authorization" and declared:
+            raise HTTPException(422, "Use the credential scheme declared by this API.")
         if custom and declared == "Authorization":
             raise HTTPException(422, "A bearer requirement cannot be changed to an API key.")
         value = request.key if custom else request.credentials.get(scheme)
         changed = base != tool.approved_base or custom != tool.api_key_header
         if custom and not value and (changed or not credential):
-            raise HTTPException(422, "Enter the API key for this destination and header.")
+            raise HTTPException(422, "Enter the credential for this destination and header.")
         if value:
             if not credential:
                 credential = ToolCredential(company_id=company, tool_id=tool.id, key_version=1)
@@ -122,8 +133,10 @@ def connect_catalog(db, company, connection_id, request, verify_host):
 def bind(db, company, tool_id, revision, base):
     tool, doc, op, credential = owned(db, company, tool_id, revision)
     if base:
-        check_contract(doc, op)
+        header, _ = check_contract(doc, op)
         destination(base)
+        if op["method"] == "POST":
+            check_read_post(base, op, header)
     if credential:
         db.delete(credential)
     tool.approved_base = base or None
