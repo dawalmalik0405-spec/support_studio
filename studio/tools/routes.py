@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 from time import monotonic
+from typing import Annotated
 from uuid import UUID, uuid4
 
 from anyio import from_thread
@@ -16,7 +17,7 @@ from studio.api_hub.routes import storage, workspace
 from studio.models import ApiConnection, Tool, ToolCredential
 from studio.policy.reads import check_contract, destination, project, request_path
 from . import transport
-from .service import change, describe, owned
+from .service import change, connect_catalog, describe, owned
 
 router = APIRouter(prefix="/tools")
 logger = logging.getLogger(__name__)
@@ -36,6 +37,22 @@ class Edit(Revision):
 
 class Trial(Revision):
     arguments: dict[str, str | int | float | bool] = Field(max_length=64)
+
+
+class Connection(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    base: str | None = Field(min_length=1, max_length=512)
+    revisions: dict[str, Annotated[int, Field(gt=0)]] = Field(min_length=1, max_length=100)
+    credentials: dict[str, Annotated[str, Field(pattern=r"^[!-~]+$", max_length=4096)]] = Field(
+        default_factory=dict, repr=False)
+
+
+async def verify_destination(host):
+    try:
+        async with asyncio.timeout(5):
+            await transport.resolve(host)
+    except (OSError, ValueError, TimeoutError):
+        raise HTTPException(422, "Cannot resolve this server. Check the HTTPS base URL.") from None
 
 
 def body(model):
@@ -73,6 +90,13 @@ def catalog(connection_id: UUID, company: UUID = Depends(workspace), db: Session
     return [describe(t, doc, ops[t.operation_id], credential) for t, credential in rows]
 
 
+@router.put("/catalog/{connection_id}/connection")
+def connect(connection_id: UUID, company: UUID = Depends(workspace),
+            request: Connection = Depends(body(Connection)), db: Session = Depends(storage)):
+    connect_catalog(db, company, connection_id, request, lambda host: from_thread.run(verify_destination, host))
+    return catalog(connection_id, company, db)
+
+
 @router.patch("/{tool_id}")
 def edit(tool_id: UUID, company: UUID = Depends(workspace), update: Edit = Depends(body(Edit)),
          db: Session = Depends(storage)):
@@ -97,8 +121,7 @@ def remove(tool_id: UUID, company: UUID = Depends(workspace), request: Revision 
 def trial(tool_id: UUID, company: UUID = Depends(workspace), request: Trial = Depends(body(Trial)),
           db: Session = Depends(storage)):
     tool, doc, op, credential = owned(db, company, tool_id, request.revision)
-    if not tool.enabled:
-        raise HTTPException(403, "Enable this tool before testing.")
+    # Private dashboard diagnostics only. Never use this route for agent dispatch.
     header, schema = check_contract(doc, op)
     host, prefix = destination(tool.approved_base)
     path = request_path(prefix, op, request.arguments)

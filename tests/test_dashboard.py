@@ -15,12 +15,15 @@ import uvicorn
 import app as api
 from data_connection.db_models import Company
 from studio.models import Tool
-from studio.tools.service import bind, change
-from studio.tools.routes import Edit
+from unittest.mock import AsyncMock
+from studio.tools import transport
 
 
 @pytest.mark.skipif(not os.getenv("STUDIO_TEST_CHROME"), reason="Set STUDIO_TEST_CHROME to run the browser smoke test")
 def test_dashboard_bootstraps_before_first_reads(sessions, service, tmp_path, monkeypatch):
+    monkeypatch.setattr(transport, "resolve", AsyncMock(return_value="8.8.8.8"))
+    fetch = AsyncMock(return_value=b'{"title":"Browser fixture"}')
+    monkeypatch.setattr(transport, "fetch", fetch)
     # No real .env inputs, public files, Google scripts or non-loopback API.
     frontend = Path(__file__).resolve().parents[1] / "frontend"
     output = tmp_path / "build"
@@ -45,6 +48,10 @@ await build({
     sample = (frontend.parent / "examples/library.json").read_text()
     (output / "assets/check.js").write_text("""
 let step = 0;
+function fill(input, value) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
 const observer = new MutationObserver(() => {
   const nav = [...document.querySelectorAll('nav button')].find(b => b.textContent === 'API Hub');
   const input = document.querySelector('.api-hub input');
@@ -66,8 +73,21 @@ const observer = new MutationObserver(() => {
   } else if (step === 2 && save && !save.disabled) {
     step++;
     save.click();
-  } else if (step === 4 && toggle && !toggle.disabled) {
-    step++;
+  } else if (step === 4 && document.querySelector('.connect-api')) {
+    step = 10;
+    fill(document.querySelector('.api-connection input[type=password]'), 'synthetic-browser-credential');
+    queueMicrotask(() => document.querySelector('.connect-api').click());
+  } else if (step === 10 && toggle && !toggle.disabled && toggle.getAttribute('aria-checked') === 'false') {
+    step = 11;
+    toggle.closest('.tool-row').querySelector('.tool-actions button:nth-child(2)').click();
+  } else if (step === 11 && document.querySelector('.tool-row input[type=number]')) {
+    step = 12;
+    const field = document.querySelector('.tool-row input[type=number]');
+    fill(field, '7');
+    queueMicrotask(() => field.form.requestSubmit());
+  } else if (step === 12 && document.querySelector('.tool-row pre')?.textContent.includes('Browser fixture')
+             && toggle.getAttribute('aria-checked') === 'false' && !toggle.disabled) {
+    step = 5;
     toggle.click();
   } else if (step === 5 && toggle?.getAttribute('aria-checked') === 'true' && !toggle.disabled) {
     step++;
@@ -122,10 +142,6 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                     page.write_text(page.read_text(encoding="utf-8").replace(
                         "</body>", '<script src="/assets/check.js"></script></body>'), encoding="utf-8")
                 if run == 2:
-                    with sessions() as db:
-                        tool = db.scalar(select(Tool).where(Tool.operation_id == "getBook"))
-                        bind(db, tool.company_id, tool.id, 1, "https://library.invalid")
-                        change(db, tool.company_id, tool.id, Edit(revision=2, credential="fixture"))
                     script = output / "assets/check.js"
                     script.write_text("sessionStorage.setItem('uploaded','1');\n" + script.read_text(), encoding="utf-8")
                 result = subprocess.run([
@@ -146,10 +162,14 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                         assert result.stdout.count(b'role="switch"') == 2
                     else:
                         assert any(path.startswith("/api-hub/imports/") and code == 200 for path, code in seen)
-                        assert result.stdout.count(b'role="switch"') == 1
+                        assert result.stdout.count(b'role="switch"') == 1, (
+                            [status for path, status in seen if path.startswith("/tools/")],
+                            fetch.await_count, b'API connected' in result.stdout, b'Run test' in result.stdout,
+                            b'Browser fixture' in result.stdout)
                         with sessions() as db:
                             removed = db.scalar(select(Tool).where(Tool.operation_id == "getBook"))
-                            assert removed.deleted and not removed.enabled and removed.revision == 6
+                            assert removed.deleted and not removed.enabled and removed.revision == 5
+                            fetch.assert_awaited_once()
                 assert seen[0] == ("/workspace/bootstrap", 200)
                 assert seen.count(seen[0]) == 1
                 assert {("/agents", 200), ("/google/status", 200), ("/whatsapp/config", 200)} <= set(seen)

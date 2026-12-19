@@ -19,6 +19,12 @@
 
 **Planning budget** — T01 took about 13 minutes, T02 about 10 minutes, the ownership repair about 8 minutes and T03 about 10 minutes active and elapsed including verification. About 33 h 30 min remain on a continuous 38-hour clock from T01 including gaps. Remaining estimates are 16.25 P0 and 1.75 conditional P1 hours. Preserve breaks and the four-hour buffer. Submission time is unconfirmed.
 
+## T03 dashboard follow-up · 19 December 2026
+
+- Added one-time connection and disconnect in `frontend/src/features/Tools.jsx` and `ApiHub.css`, with atomic workspace-scoped binding in `studio/tools/routes.py` and `service.py`. Dashboard GET testing works while the switch remains off. No schema, local data or provider changes.
+- Updated dashboard and tools tests and operator documentation. First Chrome run blocked a mock response that echoed the synthetic credential. Separated fixture values without weakening redaction. Final run passed all 59 tests using disposable PostgreSQL, Chrome and two temporary HTTPS services. Frontend lint passed. The existing Google Python support warning remains.
+- Roughly 6 minutes active and elapsed within T03. About 33 hours remain on the assumed continuous clock including gaps. Scheduled P0 and conditional P1 estimates remain 16.25 and 1.75 hours. T04 is next, pending approval.
+
 ## T03 verification · 19 December 2026
 
 - Added the versioned compiler, application controls, operator approval CLI, encrypted tool credential references, read policy and TLS transport. Updated app registration, API Hub imports, ORM, migration 0004, frontend tools, requirements, fixtures, tests and operator guidance. Pinned already-installed h11 for direct TLS connections.

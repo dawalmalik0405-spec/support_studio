@@ -13,6 +13,75 @@ async function call(path, method = "GET", payload, signal) {
   return value;
 }
 
+function Connection({ rows, record, spec, onSave }) {
+  const tools = rows.filter(row => row.eligible);
+  const ops = tools.map(tool => spec.operations.find(op => op.operationId === tool.operation_id));
+  const servers = [...new Set(ops.flatMap(op => op.servers).filter(url => url.startsWith("https://")))];
+  const bases = [...new Set(tools.map(tool => tool.destination))];
+  const current = bases.length === 1 && bases[0];
+  const [editing, setEditing] = useState(!current);
+  const [base, setBase] = useState(current || (servers.length === 1 ? servers[0] : ""));
+  const [credentials, setCredentials] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const schemes = [...new Map(tools.filter(t => t.scheme).map(t => [t.scheme, t.header]))];
+  if (!tools.length) return null;
+
+  async function save(disconnect) {
+    setBusy(true);
+    setError("");
+    try {
+      const next = await call("catalog/" + record.id + "/connection", "PUT", {
+        base: disconnect ? null : base.trim(),
+        revisions: Object.fromEntries(tools.map(t => [t.id, t.revision])),
+        credentials: disconnect ? {} : Object.fromEntries(Object.entries(credentials).filter(([, v]) => v)),
+      });
+      setCredentials({});
+      setEditing(disconnect);
+      setBase(next.find(t => t.eligible)?.destination || "");
+      onSave(next);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="tool-row api-connection">
+    <strong>{current ? "API connected" : "Connect this API"}</strong>
+    {current && <code>{current}</code>}
+    {!editing ? <button onClick={() => setEditing(true)}>Change connection</button> :
+      <form onSubmit={event => { event.preventDefault(); save(false); }}>
+        <label>HTTPS base URL
+          <input type="url" required maxLength={512} value={base} list="api-servers"
+            placeholder="https://api.example.com/v1" onChange={event => {
+              setBase(event.target.value);
+              setCredentials({});
+            }} />
+        </label>
+        <datalist id="api-servers">{servers.map(url => <option key={url} value={url} />)}</datalist>
+        <p>Verify the server before entering credentials. This URL applies to all listed GET operations in this revision.</p>
+        {ops.map(op => <code key={op.operationId}>GET {op.path}</code>)}
+        {schemes.map(([scheme, header]) => <label key={scheme}>{scheme} · {header}
+          <input type="password" autoComplete="new-password" maxLength={4096}
+            value={Object.hasOwn(credentials, scheme) ? credentials[scheme] : ""}
+            placeholder={header === "Authorization" ? "Bearer token without prefix" : "API key"}
+            onChange={e => setCredentials({ ...credentials, [scheme]: e.target.value })} />
+        </label>)}
+        {schemes.length > 0 && <p>Each credential applies to tools using its scheme. Leave blank to configure later or keep saved credentials on the same URL.</p>}
+        {bases.some(Boolean) && <p>Saving turns off the listed tools. Changing the URL clears previous credentials.</p>}
+        <button disabled={busy} className="connect-api">{busy ? "Saving…" : "Connect API"}</button>
+        {bases.some(Boolean) && <button type="button" disabled={busy} onClick={() => {
+          if (window.confirm("Disconnect these GET tools and remove their saved credentials?")) save(true);
+        }}>Disconnect</button>}
+        {current && <button type="button" disabled={busy} onClick={() => {
+          setBase(current); setCredentials({}); setEditing(false); setError("");
+        }}>Cancel</button>}
+      </form>}
+    {error && <p role="alert">{error}</p>}
+  </section>;
+}
+
 function ToolRow({ tool, op, update }) {
   const [mode, setMode] = useState("");
   const [name, setName] = useState(tool.name);
@@ -80,7 +149,7 @@ function ToolRow({ tool, op, update }) {
     {tool.blocked && <p className="tool-note">{tool.blocked}</p>}
     <div className="tool-actions">
       <button disabled={busy} onClick={() => show("edit")}>Edit</button>
-      <button disabled={busy || !tool.enabled} onClick={() => show("test")}>Test</button>
+      <button disabled={busy || !!tool.blocked} onClick={() => show("test")}>Test</button>
       <button disabled={busy} className="remove-tool" onClick={() => show("delete")}>Delete</button>
     </div>
     {mode === "edit" && <form onSubmit={event => {
@@ -90,7 +159,7 @@ function ToolRow({ tool, op, update }) {
       <label>Tool name<input required maxLength={256} value={name} onChange={e => setName(e.target.value)} /></label>
       <label>Description<textarea maxLength={500} value={description} onChange={e => setDescription(e.target.value)} /></label>
       <p>Tool ID <code>{tool.id}</code></p>
-      {op.method === "GET" && <p>{tool.destination || "To approve this operation, run python -m studio.tools.approve on the backend."}</p>}
+      {tool.eligible && <p>{tool.destination || "Use Connect API above to set the server."}</p>}
       {tool.header && tool.destination && <>
         <label>{tool.header} credential
           <input type="password" autoComplete="new-password" disabled={clear} maxLength={4096}
@@ -141,7 +210,8 @@ export default function Tools({ record, spec }) {
 
   return <section className="tool-panel">
     <h2>Tools</h2>
-    <p>Switches apply across this workspace. Only approved GET tools can run.</p>
+    <p>Test a connected GET even when its switch is off. Switches control availability to agents across the workspace.</p>
+    {rows && <Connection rows={rows} record={record} spec={spec} onSave={setRows} />}
     {error ? <p role="alert">{error}</p> : !rows ? <p>Loading tools…</p> :
       rows.length === 0 ? <p>No tools remain in this revision.</p> :
       rows.map(tool => <ToolRow key={tool.id + ":" + tool.revision} tool={tool}

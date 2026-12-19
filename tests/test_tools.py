@@ -126,7 +126,9 @@ def test_argument_denials_and_output(client, sessions, monkeypatch):
         result = invoke(client, row, {"path.id": 2})
         assert result.status_code == 502 and secret not in result.text
     disabled = patch(client, row, enabled=False).json()
-    assert invoke(client, disabled, {"path.id": 2}).status_code == 403
+    fetch.return_value = b'{"title":"Preview"}'
+    assert invoke(client, disabled, {"path.id": 2}).status_code == 200
+    assert not read(client, save(client))["enabled"]
     assert client.request("DELETE", url(row), json={"revision": disabled["revision"]}).status_code == 200
     with sessions() as db:
         assert db.get(ToolCredential, UUID(row["id"])) is None
@@ -217,12 +219,22 @@ def applications(tmp_path, monkeypatch):
 
 def test_real_https_reads(client, sessions, applications):
     library = applications["library.invalid"]
-    book, secret = enable(client, sessions, "library.json", "library.invalid")
+    catalog = save(client)
+    secret = secrets.token_hex(16)
+    book = read(client, catalog)
+    response = client.put(catalog + "/connection", json={
+        "base": "https://library.invalid/v1", "credentials": {"reader": secret},
+        "revisions": {book["id"]: book["revision"]},
+    })
+    assert response.status_code == 200 and secret not in response.text
+    book = read(client, catalog)
+    assert not book["enabled"] and not book["blocked"]
     library.header, library.expected = "Authorization", "Bearer " + secret
     library.body = b'{"title":"Fiction","internal":"hidden"}'
     result = invoke(client, book, {"path.id": 7, "query.language": "en"})
     assert result.status_code == 200 and result.json()["result"] == {"title": "Fiction"}
     assert library.hits == [("/v1/books/7?language=en", True)]
+    assert read(client, catalog) == book
     rooms = applications["rooms.invalid"]
     room, key = enable(client, sessions, "rooms.yaml", "rooms.invalid")
     rooms.header, rooms.expected = "X-Building-Key", key
@@ -235,3 +247,51 @@ def test_real_https_reads(client, sessions, applications):
         result = invoke(client, book, {"path.id": 7})
         assert result.status_code == (429 if status == 429 else 502)
     assert len(library.hits) == 6
+
+
+def test_connect_once(client, client_factory, monkeypatch, sessions):
+    resolver = AsyncMock(return_value="8.8.8.8")
+    monkeypatch.setattr(transport, "resolve", resolver)
+    doc = json.loads((EXAMPLES / "library.json").read_bytes())
+    doc["paths"]["/second/{id}"] = json.loads(json.dumps(doc["paths"]["/books/{id}"]))
+    second = doc["paths"]["/second/{id}"]
+    del second["put"]
+    second["get"]["operationId"] = "second"
+    client.post("/workspace/bootstrap")
+    saved = client.post("/api-hub/imports", json=doc).json()
+    catalog = "/tools/catalog/" + saved["id"]
+    route = catalog + "/connection"
+    rows = client.get(catalog).json()
+    secret = secrets.token_hex(16)
+    payload = {"revisions": {r["id"]: 1 for r in rows if r["eligible"]},
+               "base": "https://library.invalid/v1", "credentials": {"reader": secret}}
+    assert len(payload["revisions"]) == 2
+    other = client_factory()
+    other.post("/workspace/bootstrap")
+    assert other.put(route, json=payload).status_code == 404
+    assert client.put(route, json=payload, headers={"Origin": "https://evil.invalid"}).status_code == 403
+    assert client.put(route, json=dict(payload, base="http://localhost")).status_code == 403
+    resolver.assert_not_called()
+    resolver.side_effect = HTTPException(403, "Denied")
+    assert client.put(route, json=payload).status_code == 403
+    resolver.side_effect = None
+    assert client.get(catalog).json() == rows
+    result = client.put(route, json=payload)
+    assert result.status_code == 200 and secret not in result.text
+    assert client.put(route, json=payload).status_code == 409
+    reads = [r for r in result.json() if r["eligible"]]
+    assert all(r["credential_saved"] and not r["blocked"] and not r["enabled"] for r in reads)
+    write = next(r for r in result.json() if not r["eligible"])
+    assert not write["destination"] and invoke(client, write, {}).status_code == 403
+    assert patch(client, reads[0], enabled=True).status_code == 200
+    payload = {"base": "https://other.invalid", "revisions": {r["id"]: 2 for r in reads}}
+    assert client.put(route, json=payload).status_code == 409
+    payload["revisions"][reads[0]["id"]] = 3
+    result = client.put(route, json=payload)
+    assert result.status_code == 200
+    assert all(not r["enabled"] and not r["credential_saved"] for r in result.json())
+    with sessions() as db:
+        assert db.scalar(select(ToolCredential)) is None
+    result = client.put(route, json={"base": None, "revisions": {
+        r["id"]: r["revision"] for r in result.json() if r["eligible"]}})
+    assert result.status_code == 200 and all(not r["destination"] for r in result.json())

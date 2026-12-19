@@ -152,11 +152,12 @@ To exercise saving without migrating your database, run `python -m pytest -q tes
 
 Revision `0004_tools` is required for new imports. On an authorized, backed-up 0003 installation, run `python -m alembic upgrade head` after rehearsal. Start the updated backend and open **API Hub**. Select a saved revision. Each operation starts with a tool switched off. Edit its name or description and save. Edits turn off the tool for review. **Delete** requires confirmation and permanently hides that tool from this revision, clears the binding and removes its encrypted credential. The imported specification and external application remain unchanged. Reimporting identical content reuses that revision.
 
-For an approved GET operation on a real HTTPS service, use the private backend terminal with the virtual environment active.
+Use the private dashboard to connect a trusted HTTPS service once for each saved API revision. No terminal step is required.
 
-1. Open **Edit** and copy the tool ID. Run `python -m studio.tools.approve`. Verify the operation and revision, enter the independently reviewed HTTPS base including any fixed path prefix, then confirm with `APPLY`. Never include credentials, a query string or the operation path. A blank base revokes approval. Any binding change clears the credential and disables the tool.
-2. Reopen the saved revision. For bearer or supported X-key authentication, use **Edit** to enter only the credential, without a bearer prefix. Save and turn on the switch. Anonymous GET tools need no credential.
-3. Click **Test**, enter the requested arguments, then **Run test**. The request reaches the approved service. Review the projected JSON and elapsed time. Turning the tool off blocks further tests. Agent grants are separate future work.
+1. Under **Tools**, review the listed GET paths and confirm the HTTPS base URL independently. Include a fixed path prefix if needed. Omit credentials, query strings and operation paths. A detected server is only a suggestion.
+2. Enter the credential for each required scheme without a bearer prefix and click **Connect API**. Anonymous operations need no credential. You can also set a credential later through **Edit**. Connecting validates the destination and saves settings. It does not verify upstream credentials.
+3. Leave the switch off. Click **Test**, enter the arguments and choose **Run test** to send a real GET. Review the response and elapsed time. Testing does not grant agent access. Use the switch for workspace availability. Per-agent permissions are a separate task.
+4. **Change connection** lets you update the URL or disconnect. Saving resets switches. Changing servers or disconnecting clears old credentials. A blank credential on the same server preserves the stored value. Use **Disconnect** to block further dashboard tests too.
 
 The sample hosts are fictional. Leave them unapproved. Run `python -m pytest -q tests/test_tools.py` to try the two temporary HTTPS services with synthetic data. Only the test harness connects to those local sockets. Regular execution rejects local addresses.
 

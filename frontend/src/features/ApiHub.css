@@ -36,4 +36,8 @@
 .tool-row label { display: block; font-size: 13px; margin-top: 8px; }
 .hub-grid .tool-row :is(input, textarea, select) { width: 100%; padding: 9px; border: 1px solid #cad6cf; border-radius: 6px; margin: 5px 0; font: inherit; }
 .hub-grid .tool-row input[type=checkbox] { width: auto; }
+.api-connection { background: #f6faf7; border-color: #c9ded2; }
+.api-connection form { padding: 0; background: transparent; }
+.api-connection form button { margin-right: 8px; }
+.api-connection form button[type=button] { background: white; color: var(--green); }
 .hub-grid .tool-note { color: #84550b; margin: 8px 0 0; }

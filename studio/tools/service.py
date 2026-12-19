@@ -25,8 +25,10 @@ def owned(db, company, tool_id, revision):
 def describe(tool, doc, op, credential):
     reason = ""
     header = ""
+    eligible = False
     try:
         header, _ = check_contract(doc, op)
+        eligible = True
         destination(tool.approved_base)
         if header and not credential:
             reason = "Save a credential first."
@@ -34,7 +36,53 @@ def describe(tool, doc, op, credential):
         reason = exc.detail
     return dict(id=tool.id, operation_id=tool.operation_id, revision=tool.revision, name=tool.name,
                 description=tool.description, enabled=tool.enabled, blocked=reason,
-                destination=tool.approved_base, header=header, credential_saved=bool(credential))
+                destination=tool.approved_base, header=header, credential_saved=bool(credential),
+                eligible=eligible, scheme=next(iter(op["security"][0])) if header else None)
+
+
+def connect_catalog(db, company, connection_id, request, verify_host):
+    """Confirm the reviewed GET set atomically. Never transfer credentials between destinations."""
+    doc = db.scalar(select(ApiConnection.definition).where(
+        ApiConnection.company_id == company, ApiConnection.id == connection_id))
+    if not doc:
+        raise HTTPException(404, "API not found.")
+    base = request.base
+    if base:
+        host, _ = destination(base)
+        verify_host(host)
+        base = base.rstrip("/")
+    tools = db.scalars(select(Tool).where(
+        Tool.company_id == company, Tool.connection_id == connection_id, Tool.deleted.is_(False)
+    ).order_by(Tool.id).with_for_update()).all()
+    ops = {o["operationId"]: o for o in doc["operations"]}
+    supported = {}
+    for tool in tools:
+        op = ops[tool.operation_id]
+        try:
+            header, _ = check_contract(doc, op)
+        except HTTPException:
+            continue
+        supported[tool] = next(iter(op["security"][0])) if header else None
+    if not supported or request.revisions != {str(t.id): t.revision for t in supported}:
+        raise HTTPException(409, "Tools changed. Reopen the saved API.")
+    if request.credentials and (not base or request.credentials.keys() - set(supported.values())):
+        raise HTTPException(422, "Unexpected credential scheme.")
+    saved = {c.tool_id: c for c in db.scalars(select(ToolCredential).where(
+        ToolCredential.company_id == company, ToolCredential.tool_id.in_([t.id for t in supported])))}
+    for tool, scheme in supported.items():
+        credential = saved.get(tool.id)
+        value = request.credentials.get(scheme)
+        if value:
+            if not credential:
+                credential = ToolCredential(company_id=company, tool_id=tool.id, key_version=1)
+                db.add(credential)
+            credential.ciphertext = encrypt_secret(value)
+        elif credential and (not base or base != tool.approved_base):
+            db.delete(credential)
+        tool.approved_base = base
+        tool.enabled = False
+        tool.revision += 1
+    db.commit()
 
 
 def bind(db, company, tool_id, revision, base):
