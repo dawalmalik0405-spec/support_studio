@@ -31,7 +31,7 @@ def test_fresh_install_and_rerun(empty_engine, upgrade):
     upgrade()
     upgrade()
     with empty_engine.connect() as conn:
-        assert conn.scalar(sa.text("SELECT version_num FROM alembic_version")) == "0005_tool_options"
+        assert conn.scalar(sa.text("SELECT version_num FROM alembic_version")) == "0006_agent_revisions"
         assert set(sa.inspect(conn).get_table_names()) == set(Base.metadata.tables) | {"alembic_version"}
         assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
 

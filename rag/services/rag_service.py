@@ -162,12 +162,17 @@ class RAGService:
         agent_instructions=None,
         agent_tone=None,
         max_tokens=1500,
+        document_ids=None,
     ):
         agent_id = str(agent_id)
         if agent_id not in self.agent_retrievers:
             self.refresh_agent_retriever(agent_id)
+        retriever = self.agent_retrievers[agent_id]
+        if document_ids is not None:
+            retriever = Retriever(retriever.vector_store, self.embedding_manager, retriever.documents,
+                                  agent_id=agent_id, document_ids=document_ids)
         pipeline = RAGPipeline(
-            retriever=self.agent_retrievers[agent_id],
+            retriever=retriever,
             prompt_manager=self.prompt_manager,
             llm_manager=self.llm_manager,
         )

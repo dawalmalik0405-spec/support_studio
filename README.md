@@ -181,6 +181,17 @@ The library and meeting room sample hosts are fictional. Leave them unapproved. 
 
 4. Use **Test connection** for a configured GET without required inputs. It sends a real request and validates the response. Use **Test → Run test** on the tool to inspect the projected data or supply required inputs. Restarting in normal mode disables loopback access, including previously saved local destinations.
 
+### Agent Studio
+
+Use migration `0006_agent_revisions` on a backed-up installation. Restart the backend and refresh the dashboard. Existing agents appear in **Agent Studio**. Existing API revisions can provide suggestions without reimporting.
+
+1. Choose **+ New agent** or a suggested specialist. Set the name, description, tone, responsibilities and instructions.
+2. Select read tools with the agent switches. Enable them globally in **API Hub** before publishing. If an assigned tool changed, review its current settings and switch it off and back on in the agent editor to accept the new version.
+3. **Save draft**, then choose **Manage Drive files** to link files to this agent. Return to Agent Studio, select indexed files and save. An empty selection gives a Studio agent no knowledge files. **Test knowledge** opens private RAG chat. Automatic tool use comes with T05.
+4. Review the saved configuration and choose **Publish**. **Pause** removes the agent from new routing decisions. **Republish** checks permissions again. Saving edits returns the agent to draft.
+
+Previously configured WhatsApp agents keep their direct knowledge replies until edited or rebound. After saving in Agent Studio, publish to resume replies. Published agents still require a separate WhatsApp connection.
+
 ### Isolated development checks
 
 Install test dependencies with `python -m pip install -r requirements-dev.txt`. Run `python -m pytest -q` for disposable SQLite checks. For PostgreSQL use `python -m pytest -q --postgres` with PostgreSQL's bin directory on PATH or set `STUDIO_PG_BIN` to that directory. The suite creates its own password-protected local cluster and never uses the configured application database. To include the browser check set `STUDIO_TEST_CHROME` to an installed Chrome executable and ensure frontend dependencies are installed. The check uses an ephemeral profile and a temporary Vite build. Model and provider calls are simulated. From `frontend/` run `npm run lint` and `npm run build` for frontend checks.

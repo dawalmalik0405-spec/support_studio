@@ -2,7 +2,7 @@
 
 **Baseline recorded 19 December 2026 · branch main · application revision a5095be**
 
-**Status** — T03 now supports Tavily Search and request previews. Restart any running backend and refresh the dashboard. No migration after 0005 is needed. Local development connections remain GET-only.
+**Status** — T04 Agent Studio verified. Local migration 0006 applied. Restart any running backend and refresh the dashboard. Supervisor routing and tool execution remain T05.
 
 [Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
 
@@ -10,14 +10,21 @@
 
 | State | Items |
 |---|---|
-| Verified complete | T00 audit, T01 baseline, T02 API Hub, WhatsApp ownership repair and T03 tool controls and reads. |
-| In progress | None. The approved implementation boundary ends at T03. |
-| Next recommended | **T04** editable specialist agents and per-agent tool permissions. |
-| Pending P0 | T04–T09, T12–T15. Existing components still need their task-specific acceptance tests. |
+| Verified complete | T00 audit, T01 baseline, T02 API Hub, WhatsApp ownership repair, T03 tools and T04 Agent Studio. |
+| In progress | None. The approved implementation boundary ends at T04. |
+| Next recommended | **T05** supervisor discovery, routing and read execution. |
+| Pending P0 | T05–T09, T12–T15. Existing components still need their task-specific acceptance tests. |
 | Conditional P1 | T10 dependency suggestions and T11 cards/tables only after P0 is stable. |
 | Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
 
-**Planning budget** — About 22 hours remain under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 16.25 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+**Planning budget** — About 21 hours remain under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 14.75 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+
+## T04 Agent Studio · 20 December 2026
+
+- Approximately 10 minutes active, 12 minutes elapsed within the 1.5 hour allocation. Added agent service, routes, migration 0006, React editor and styles. Updated app and dashboard integration, ORM, import tags, RAG source filtering, agent tests, dashboard smoke test, baseline check and documentation.
+- Verified generated and custom drafts, permissions, immutable snapshots, current publication discovery, pause and republish, stale and foreign denials, and scoped knowledge. Existing direct WhatsApp connections keep the legacy knowledge path until edited or rebound. Saving a Studio draft stops new channel replies until published.
+- Chrome initially captured a blank document before any API call. The isolated test now waits for bootstrap before advancing virtual time. All 76 tests passed on disposable PostgreSQL with Chrome and temporary Vite build. Frontend lint passed. Existing Google SDK Python support warning persists. Retrieval used synthetic documents and mocked dense search. Channel generation and provider delivery were not tested live.
+- With approval, encrypted a PostgreSQL archive in ignored `data/backups/`, verified decryption, restored to a disposable cluster and rehearsed the upgrade. Applied 0006 locally with unchanged counts in pre-existing managed tables. Read-only catalog inspection found no automatic grants or publications. No application restart. T05 awaits approval.
 
 ## T03 methods · 20 December 2026
 
@@ -122,7 +129,7 @@ No live Google or Meta API exchange, provider mutation, paid provisioning, exter
 
 ## External blockers and decisions
 
-1. **Scope** — T03 is complete. T04 needs separate approval.
+1. **Scope** — T04 is complete. T05 needs separate approval.
 2. **Clock and capacity** are assumed. Confirm remaining elapsed time when starting. Drop conditional work before sacrificing release checks.
 3. **Two demo applications** need controlled, reachable API specifications and permission to run safe requests. Library catalog and facilities scheduling are proposed examples. Their availability has not been verified.
 4. **Provider acceptance** needs an approved Google test account, Meta test phone and recipient, callback and permission for live exchanges. Real deliveries and external effects need explicit authorization.

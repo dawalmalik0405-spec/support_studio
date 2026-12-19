@@ -20,14 +20,20 @@ STOPWORDS = frozenset({
 
 class Retriever:
 
-    def __init__(self, vector_store, embedding_manager, documents, agent_id=None):
+    def __init__(self, vector_store, embedding_manager, documents, agent_id=None, document_ids=None):
         self.vector_store = vector_store
         self.embedding_manager = embedding_manager
         self.documents = documents
         self.agent_id = str(agent_id) if agent_id is not None else None
+        self.document_ids = None if document_ids is None else frozenset(document_ids)
+        if self.document_ids is not None:
+            self.documents = self._allowed(documents)
 
         self.bm25 = self.build_bm25_index()
 
+    def _allowed(self, documents):
+        return [doc for doc in documents if self.agent_id and doc.metadata.get("agent_id") == self.agent_id
+                and doc.metadata.get("document_id") in self.document_ids]
 
     def tokenize(self, text):
         """Tokenize with stopword removal for better BM25 precision."""
@@ -118,10 +124,16 @@ class Retriever:
         search_options = {"k": candidate_k}
         if self.agent_id:
             search_options["filter"] = {"agent_id": self.agent_id}
+        if self.document_ids is not None:
+            search_options["filter"] = {"$and": [{"agent_id": self.agent_id},
+                                                   {"document_id": {"$in": sorted(self.document_ids)}}]}
         dense_results = self.vector_store.similarity_search_by_vector(
             query_vector,
             **search_options,
         )
+
+        if self.document_ids is not None:
+            dense_results = self._allowed(dense_results)
 
         # BM25 search
         if self.bm25 is None:

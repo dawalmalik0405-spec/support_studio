@@ -1,4 +1,5 @@
 """Opt-in browser smoke test using installed Chrome with an ephemeral profile."""
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -43,9 +44,12 @@ await build({
     )
     page = output / "index.html"
     html = page.read_text(encoding="utf-8")
-    page.write_text(html.replace(
+    page.write_text(html.replace("/favicon.svg", "data:,").replace(
         "<head>", """<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'">"""
-    ), encoding="utf-8")
+    ).replace("</head>", '<script src="/assets/start.js"></script></head>'), encoding="utf-8")
+    # Chrome's virtual clock can expire before the browser grants the initial Web Lock.
+    # Hold a network request open until the real bootstrap response arrives.
+    (output / "assets/start.js").write_text('fetch("/await-bootstrap");', encoding="utf-8")
     sample = (frontend.parent / "examples/library.json").read_text()
     (output / "assets/check.js").write_text("""
 let step = 0;
@@ -124,6 +128,13 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
     async def combined(scope, receive, send):
         if scope["type"] != "http":
             return await api.app(scope, receive, send)
+        if scope["path"] == "/await-bootstrap":
+            for _ in range(400):
+                if seen:
+                    break
+                await asyncio.sleep(0.01)
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            return await send({"type": "http.response.body", "body": b""})
         if scope["path"].startswith(("/assets/", "/index.html", "/favicon")):
             return await files(scope, receive, send)
 
@@ -150,7 +161,7 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                 time.sleep(0.05)
             assert server.started
             profile = tmp_path / "browser"
-            for run in range(6):
+            for run in range(8):
                 if run == 1:
                     page.write_text(page.read_text(encoding="utf-8").replace(
                         "</body>", '<script src="/assets/check.js"></script></body>'), encoding="utf-8")
@@ -242,6 +253,30 @@ new MutationObserver(() => {
   }
 }).observe(document, {childList:true,subtree:true,attributes:true});
 """.replace("SAMPLE", json.dumps(json.dumps(doc))), encoding="utf-8")
+                if run in (6, 7):
+                    script.write_text("""
+let stage = 0;
+new MutationObserver(() => {
+  const find = text => [...document.querySelectorAll('button')].find(b => b.textContent === text && !b.disabled);
+  const suggestion = document.querySelector('.studio-suggestion');
+  const toggle = document.querySelector('.studio [role=switch]');
+  if (!stage && find('Agent Studio')) {
+    stage++; find('Agent Studio').click();
+  } else if (stage === 1 && suggestion && CREATE) {
+    stage++; suggestion.click();
+  } else if (stage === 2 && toggle?.getAttribute('aria-checked') === 'true') {
+    stage++; toggle.click();
+  } else if (stage === 3 && toggle?.getAttribute('aria-checked') === 'false' && find('Save draft')) {
+    stage++; find('Save draft').click();
+  } else if (stage === 4 && find('Publish')) {
+    stage++; find('Publish').click();
+  } else if (stage === 5 && find('Pause')) {
+    stage++; find('Pause').click();
+  } else if (stage === 6 && find('Republish')) {
+    stage++; find('Republish').click();
+  }
+}).observe(document, {childList:true,subtree:true,attributes:true});
+""".replace("CREATE", json.dumps(run == 6)), encoding="utf-8")
                 result = subprocess.run([
                     os.environ["STUDIO_TEST_CHROME"], "--headless", "--no-first-run",
                     f"--user-data-dir={profile}", "--disable-background-networking",
@@ -251,6 +286,9 @@ new MutationObserver(() => {
                 ], capture_output=True, check=True, timeout=40)
                 if run == 0:
                     assert b"Your support workspace" in result.stdout
+                elif run in (6, 7):
+                    assert b"published" in result.stdout and b"v4" in result.stdout, (run, [s for _, s in seen])
+                    assert sum(path.endswith("/status") and code == 200 for path, code in seen if path.startswith("/agent-studio/")) == (3 if run == 6 else 0)
                 elif run == 5:
                     assert b"Nothing sent" in result.stdout, [code for _, code in seen]
                     fetch.assert_awaited_once()

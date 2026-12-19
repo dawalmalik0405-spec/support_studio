@@ -34,6 +34,8 @@ from rag.services.rag_service import RAGService
 from studio.scope import DASHBOARD_ORIGIN, bootstrap_workspace, workspace_for_request
 from studio.api_hub.routes import router as api_hub
 from studio.tools.routes import router as tools_router
+from studio.agents.routes import router as studio_router
+from studio.agents import service as specialists
 
 from data_connection.google_drive import (
     Oauth,
@@ -64,6 +66,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Support Agent Platform API", lifespan=lifespan)
 app.include_router(api_hub)
 app.include_router(tools_router)
+app.include_router(studio_router)
 
 
 @app.middleware("http")
@@ -407,6 +410,8 @@ def create_agent(
     name = body.name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="Agent name is required.")
+    if len(name) > 255 or len(body.tone) > 80 or len(body.instructions) > 6000 or len(body.description) > 1500:
+        raise HTTPException(422, "Invalid agent fields.")
 
     workspace = workspace_for_request(request, db)
     agent = Agent(
@@ -418,6 +423,8 @@ def create_agent(
         status="draft",
     )
     db.add(agent)
+    db.flush()
+    specialists.record(db, agent, 1)
     db.commit()
     db.refresh(agent)
     return {"agent": _agent_payload(agent)}
@@ -471,17 +478,18 @@ def update_agent(
     except ValueError:
         raise HTTPException(status_code=404, detail="Agent not found.")
 
-    agent = db.scalar(
-        select(Agent).where(
-            Agent.id == agent_uuid,
-            Agent.company_id == workspace.id,
-        )
-    )
+    agent = db.scalar(select(Agent).where(
+        Agent.id == agent_uuid, Agent.company_id == workspace.id).with_for_update())
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found.")
 
+    head = specialists.latest(db, agent)
+    if head and head.snapshot["source_ids"] is not None:
+        raise HTTPException(409, "Edit this revision in Agent Studio.")
     for field, value in body.model_dump(exclude_unset=True).items():
-        if field == "name" and value is not None:
+        if value is None or len(value) > {"name": 255, "tone": 80, "description": 1500, "instructions": 6000}[field]:
+            raise HTTPException(422, "Invalid agent fields.")
+        if field == "name":
             value = value.strip()
             if not value:
                 raise HTTPException(status_code=400, detail="Agent name is required.")
@@ -489,6 +497,8 @@ def update_agent(
             value = value.strip()
         setattr(agent, field, value)
 
+    agent.status = "draft"
+    specialists.record(db, agent, head.revision + 1 if head else 1)
     db.commit()
     db.refresh(agent)
     return {"agent": _agent_payload(agent)}
@@ -810,6 +820,7 @@ def chat_with_agent(
 
     result = rag_service.ask_agent(
         agent_id=str(agent.id),
+        document_ids=specialists.knowledge_scope(db, agent, specialists.latest(db, agent)),
         question=question,
         agent_instructions=agent.instructions,
         agent_tone=agent.tone,
@@ -877,6 +888,11 @@ def save_whatsapp_config(
     config = db.scalar(
         select(WhatsAppConnection).where(WhatsAppConnection.company_id == workspace.id)
     )
+    # Only an unchanged pre-Studio binding may keep the legacy direct RAG path.
+    if (config is None or config.agent_id != agent.id or config.phone_number_id != phone_number_id):
+        if specialists.latest(db, agent) is None:
+            agent.status = "draft"
+            specialists.record(db, agent, 1)
     if config is None:
         if not all((body.access_token.strip(), body.app_secret.strip(), body.verify_token.strip())):
             raise HTTPException(
@@ -960,8 +976,12 @@ def _reply_to_whatsapp_message(connection_id: str, sender: str, message: str, ex
             logger.error("WhatsApp reply skipped: RAG service is not ready.")
             return
 
+        head = specialists.latest(db, agent)
+        if head and (agent.status != "published" or head.snapshot["status"] != "published"):
+            return
         result = rag_service.ask_agent(
             agent_id=str(agent.id),
+            document_ids=specialists.knowledge_scope(db, agent, head),
             question=message,
             k=4,
             agent_instructions=agent.instructions,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import ApiHub from "./features/ApiHub";
+import AgentStudio from "./features/AgentStudio";
 
 const API = import.meta.env.VITE_API_BASE_URL;
 const API_KEY = import.meta.env.VITE_GOOGLE_API_KEY;
@@ -480,7 +481,8 @@ export default function App() {
         </a>
         <nav className="main-nav" aria-label="Main navigation">
           <button className={page === "dashboard" ? "nav-link active" : "nav-link"} onClick={() => setPage("dashboard")}>Dashboard</button>
-          <button className={page === "agents" ? "nav-link active" : "nav-link"} onClick={() => setPage("agents")}>Agents</button>
+          <button className={page === "studio" ? "nav-link active" : "nav-link"} onClick={() => setPage("studio")}>Agent Studio</button>
+          <button className={page === "agents" ? "nav-link active" : "nav-link"} onClick={() => setPage("agents")}>Test chat</button>
           <button className={page === "knowledge" ? "nav-link active" : "nav-link"} onClick={() => setPage("knowledge")}>Knowledge</button>
           <button className={page === "hub" ? "nav-link active" : "nav-link"} onClick={() => setPage("hub")}>API Hub</button>
           <button className={page === "whatsapp" ? "nav-link active" : "nav-link"} onClick={() => setPage("whatsapp")}>WhatsApp</button>
@@ -489,7 +491,15 @@ export default function App() {
       </header>
 
       <main className="main-content">
-        {page === "hub" ? <ApiHub /> : page === "dashboard" ? (
+        {page === "studio" ? <AgentStudio selectedId={selectedAgentId} onSaved={saved => {
+          setAgents(items => items.some(a => a.id === saved.id) ?
+            items.map(a => a.id === saved.id ? saved : a) : [...items, saved]);
+          chooseAgent(saved.id);
+          setMessagesByAgent(items => ({ ...items, [saved.id]: [] }));
+        }} navigate={(target, id) => {
+          if (id) chooseAgent(id);
+          setPage(target);
+        }} /> : page === "hub" ? <ApiHub /> : page === "dashboard" ? (
           <>
             <section className="dashboard-hero">
               <div>
@@ -582,7 +592,7 @@ export default function App() {
                       >
                         <AgentAvatar name={agent.name} small />
                         <span className="agent-option-copy"><strong>{agent.name}</strong><small>{agent.description || "Support agent"}</small></span>
-                        <span className={`agent-status ${agent.status === "live" ? "live" : "draft"}`}>{agent.status}</span>
+                        <span className={`agent-status ${agent.status === "published" ? "live" : "draft"}`}>{agent.status}</span>
                       </button>
                     ))}
                   </div>
@@ -667,7 +677,7 @@ export default function App() {
           <>
             <section className="page-heading">
               <div><div className="eyebrow">SETUP</div><h1>Agents & knowledge</h1><p>Create an agent and connect the Drive content it should use.</p></div>
-              <button className="button button-secondary" onClick={() => setPage("agents")}>← Back to test chat</button>
+              <button className="button button-secondary" onClick={() => setPage("studio")}>Open Agent Studio →</button>
             </section>
             <div className="setup-grid">
               <section className="setup-card">
@@ -707,6 +717,7 @@ export default function App() {
                 <div className="card-title"><div><div className="eyebrow">WHATSAPP CLOUD API</div><h2>Connect your test number</h2><p className="card-description">Credentials are encrypted before being saved. They are never shown again after saving.</p></div><span className="whatsapp-icon">◉</span></div>
                 <form className="agent-form" onSubmit={saveWhatsappSettings}>
                   <label>Agent<select required value={whatsappAgentId} onChange={(event) => setWhatsappAgentId(event.target.value)}><option value="" disabled>Select an agent</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label>
+                  <p>Publish new or edited agents in Agent Studio to start WhatsApp replies. Pausing stops new replies.</p>
                   <label>Phone Number ID<input required value={whatsappPhoneNumberId} onChange={(event) => setWhatsappPhoneNumberId(event.target.value)} placeholder="From Meta → WhatsApp → API Setup" /></label>
                   <label>Access token<input type="password" autoComplete="new-password" value={whatsappAccessToken} onChange={(event) => setWhatsappAccessToken(event.target.value)} placeholder={whatsappConfigured ? "Saved; enter a new token only to rotate it" : "Temporary token from Meta API Setup"} /></label>
                   <label>Meta App Secret<input type="password" autoComplete="new-password" value={whatsappAppSecret} onChange={(event) => setWhatsappAppSecret(event.target.value)} placeholder={whatsappConfigured ? "Saved; enter a new secret only to rotate it" : "App settings → Basic → App Secret"} /></label>

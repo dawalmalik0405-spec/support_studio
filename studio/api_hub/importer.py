@@ -217,7 +217,10 @@ def normalize(raw: bytes, media: str) -> dict:
                             "content": {"multipart/form-data": {"unsupported": "Upload execution is disabled."}}}
                 else:
                     body = {"required": flag(request, "required", b), "content": content(media, b + ".content")}
+            tags = sequence(op.get("tags", []), p + ".tags")
+            check(len(tags) <= 32, p + ".tags", "too many tags")
             operations.append({
+                **({"tags": [text(tag, p + ".tags") for tag in tags]} if tags else {}),
                 "operationId": identity, "method": method.upper(), "path": route,
                 "parameters": [params[k] for k in sorted(params)], "requestBody": body,
                 "responses": responses(op.get("responses"), p + ".responses"),

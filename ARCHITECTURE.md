@@ -184,6 +184,16 @@ Use an isolated test transport for local fixtures. Do not weaken production egre
 
 Limit connect, read and total time, response bytes and content types. Validate and project result fields before adding them to shared state. Retry safe reads only with a bounded backoff and deadline. For uncertain writes, stop and reconcile. Persist safe status, elapsed time and correlation IDs.
 
+### T04 Agent Studio
+
+Private `GET /agent-studio` loads the workspace editor, available read tools, current agents and eligible files. New imports retain bounded operation tags. Suggestions group tools by API revision and first tag, falling back to a literal path segment for untagged and older imports. They are unsaved proposals. No model or provider receives the catalog.
+
+`POST /agent-studio` creates a draft. `PUT /agent-studio/{id}` saves a replacement draft and stops publication. `POST /agent-studio/{id}/status` publishes a reviewed revision or pauses a published agent. All updates lock the owned agent and compare the current revision. Migration 0006 adds a workspace and agent unique index and an append-only snapshot table with a composite ownership constraint. Deleting the parent agent removes its history. Existing agents start at revision zero with no tool grants. Legacy creation and editing preserve the original private knowledge workflow until Studio takes over. Legacy PATCH cannot overwrite a Studio configuration.
+
+Publishing validates the selected tool versions against current workspace policy, credentials, availability and enabled state. `published_agents` reads current published snapshots and intersects their assignments with active versions every time. A changed or re-enabled tool requires explicit review. T05 must recheck at dispatch. No runtime tool execution is included here.
+
+Studio stores selected source row IDs belonging to that agent. Private chat and WhatsApp resolve eligible linked files again, restrict BM25 documents and apply agent and document filters to dense search. Empty selection produces no retrieval. T07 still owns source versioning and full ingestion isolation. Existing direct WhatsApp bindings without a snapshot retain their RAG path until edited or rebound. Studio drafts and paused agents cannot start new WhatsApp replies. No agent without a published snapshot enters supervisor discovery.
+
 ## 5. Dynamic supervisor and approvals
 
 ```mermaid

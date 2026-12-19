@@ -201,6 +201,7 @@ class Document(Base):
 
 class Agent(Base):
     __tablename__ = "agents"
+    __table_args__ = (Index("uq_agent_owner", "company_id", "id", unique=True),)
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4

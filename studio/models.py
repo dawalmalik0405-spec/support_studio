@@ -7,6 +7,18 @@ from sqlalchemy.orm import Mapped, mapped_column
 from data_connection.db import Base
 
 
+class AgentRevision(Base):
+    __tablename__ = "agent_revisions"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "agent_id"], ["agents.company_id", "agents.id"], ondelete="CASCADE"),
+    )
+
+    agent_id: Mapped[UUID] = mapped_column(primary_key=True)
+    revision: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[UUID]
+    snapshot: Mapped[dict] = mapped_column(JSON)
+
+
 class ApiConnection(Base):
     __tablename__ = "api_connections"
     __table_args__ = (
