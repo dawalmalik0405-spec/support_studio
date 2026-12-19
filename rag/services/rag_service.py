@@ -1,3 +1,4 @@
+import requests
 from langchain_core.documents import Document
 
 from rag.managers.embeddings_manager import EmbeddingManager
@@ -56,6 +57,22 @@ class RAGService:
         )
 
         # The interactive RAG path does not need a separate query router.
+
+    def is_ready(self):
+        if self.rag_pipeline is None:
+            return False
+        for manager in (self.embedding_manager, self.llm_manager):
+            if manager.process is None or manager.process.poll() is not None:
+                return False
+            try:
+                health = requests.get(
+                    f"{manager.SERVER_URL}/health", timeout=1, allow_redirects=False
+                )
+                if health.status_code != 200:
+                    return False
+            except requests.RequestException:
+                return False
+        return True
 
     def _load_documents(self, agent_id=None):
         options = {"include": ["documents", "metadatas"]}
@@ -253,7 +270,7 @@ class RAGService:
         return self.llm_manager.generate(prompt, max_tokens=1500, stream=True)
 
     def stop(self):
-        if self.llm_manager:
+        try:
             self.llm_manager.stop()
-        if self.embedding_manager:
+        finally:
             self.embedding_manager.stop()

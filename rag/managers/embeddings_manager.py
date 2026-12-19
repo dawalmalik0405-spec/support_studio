@@ -42,6 +42,8 @@ class EmbeddingManager:
         print("Starting Qwen3 embedding model...")
 
         for _ in range(60):
+            if self.process.poll() is not None:
+                break
 
             try:
                 health = requests.get(
@@ -49,7 +51,7 @@ class EmbeddingManager:
                     timeout=1
                 )
 
-                if health.status_code == 200:
+                if health.status_code == 200 and self.process.poll() is None:
                     print("Embedding model is ready.")
                     return
 
@@ -58,8 +60,7 @@ class EmbeddingManager:
 
             time.sleep(1)
 
-        self.process.terminate()
-        self.process = None
+        self.stop()
 
         raise RuntimeError(
             "Embedding llama-server failed to start."

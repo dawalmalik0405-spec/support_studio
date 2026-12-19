@@ -102,15 +102,27 @@ VITE_GOOGLE_APP_ID=your_google_cloud_project_number
 
 Vite reads these values when it starts, so restart the frontend after changing this file.
 
-### 5. Start the app
+### 5. Prepare the schema
+
+Only for a **fresh, empty** database selected by your local configuration, run:
+
+```powershell
+python -m alembic upgrade head
+```
+
+An existing seven-table installation can continue running without a stamp at this revision. Do not initialize it as a fresh database. For an authorized migration, first back up the database and rehearse on a disposable restored copy. Review the offline SQL with `python -m alembic upgrade head --sql`. Offline output is a fresh-install plan only. Never apply it to an existing database.
+
+The online baseline checks schema compatibility and rejects partial installations, ambiguous bindings and mismatched ownership. Three known nullable legacy WhatsApp columns on agents are preserved. A verified existing schema still requires explicit consent. Only after review and authorization use `python -m alembic -x adopt_existing=true upgrade 0001_baseline` to record the revision. If it refuses, resolve the reported conflicts through a separately approved change. Never bypass checks with a blind stamp. Rolling back the application leaves the original tables in place.
+
+### 6. Start the app
 
 Terminal 1, from the repository root with `.venv` activated:
 
 ```powershell
-uvicorn app:app --host localhost --port 8000
+uvicorn app:app --host localhost --port 8000 --no-access-log
 ```
 
-Startup loads both local models and connects to PostgreSQL. Wait for `Application startup complete` and `Qwen3 model is ready`.
+Startup loads both local models and reconciles the local uploads index. Wait for `Application startup complete` and `Qwen3 model is ready`. Check `GET /ready` locally for model process health and access to the expected database columns. This does not test tokenizer availability, provider delivery or answer quality. Keep URL query strings out of access logs because provider callbacks may contain credentials.
 
 Terminal 2:
 
@@ -121,7 +133,11 @@ npm run dev
 
 Open the Vite URL printed in the terminal (normally `http://localhost:5173`). Use the same hostname consistently: the Google OAuth redirect is registered for `localhost`, and the frontend API URL above also uses `localhost`.
 
-The interactive API reference is at `http://localhost:8000/docs`.
+The interactive API reference is at `/docs` on the API server. Open the dashboard at `http://localhost:5173`. It sends a credentialed `POST /workspace/bootstrap` before loading data. Local management writes require that exact browser origin. Existing signed workspace cookies continue to work. Without a valid session, workspace reads return 401. This is a private development setup with no user login.
+
+### Isolated development checks
+
+Install test dependencies with `python -m pip install -r requirements-dev.txt`. Run `python -m pytest -q` for disposable SQLite checks. For PostgreSQL use `python -m pytest -q --postgres` with PostgreSQL's bin directory on PATH or set `STUDIO_PG_BIN` to that directory. The suite creates its own password-protected local cluster and never uses the configured application database. To include the browser check set `STUDIO_TEST_CHROME` to an installed Chrome executable and ensure frontend dependencies are installed. The check uses an ephemeral profile and a temporary Vite build. Model and provider calls are simulated. From `frontend/` run `npm run lint` and `npm run build` for frontend checks.
 
 ## Google Drive authentication setup
 
@@ -164,7 +180,7 @@ The current integration is for the developer's own Meta app and test number. It 
 
 ### Expose the webhook and configure Meta
 
-Meta needs a public HTTPS URL to send webhook events to your local app. Keep Uvicorn running on port 8000 and use a trusted development tunnel to forward public HTTPS traffic to local port `8000`. Configure the tunnel's visibility so Meta can reach it. Do not expose the local model ports 8080 or 8081.
+Meta needs a public HTTPS URL for GET and POST on `/whatsapp/webhook`. Forward only that exact path through a trusted HTTPS proxy or tunnel to FastAPI on port 8000. Keep the rest of the API, the dashboard and model ports private. A proxy that rewrites its upstream host to localhost and strips forwarding headers can defeat local-only checks. Enforce the route restriction at ingress too.
 
 In the Meta app's WhatsApp webhook configuration, enter:
 
@@ -211,5 +227,5 @@ The app needs enough RAM for the chosen quantized models; startup errors about m
 
 - `app.py` contains the FastAPI routes and starts/stops the RAG service with the application lifecycle.
 - `frontend/src/App.jsx` contains the React dashboard, agent management, Drive indexing, chat testing, and WhatsApp setup pages.
-- `data_connection/db_models.py` contains the PostgreSQL models. Tables are created on startup with SQLAlchemy `create_all`; this project does not currently include a database migration system.
+- `data_connection/db_models.py` contains the PostgreSQL models. Alembic migrations live under `migrations/`. Importing the models does not create tables.
 - `rag/main.py` is a terminal-only RAG test harness. For the platform, start the API with `uvicorn app:app --host localhost --port 8000`.

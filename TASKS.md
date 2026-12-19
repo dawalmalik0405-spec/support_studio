@@ -1,0 +1,62 @@
+# Support Studio implementation checklist
+
+[Requirements](PROJECT_SPEC.md) · [Architecture](ARCHITECTURE.md) · [Evidence and blockers](PROGRESS.md) · [Test cases](TEST_PLAN.md)
+
+## Capacity and execution order
+
+Assume **one developer** and **38 elapsed hours** from implementation start. No submission timestamp was provided. This is a planning envelope, not a live countdown. T00 and T01 are complete. The table preserves the original allocations. After T01 the remaining scheduled work is 20.75 P0 hours and 1.75 conditional P1 hours. See [PROGRESS.md](PROGRESS.md) for actual time and open gates.
+
+| Allocation | Hours |
+|---|---:|
+| P0 scheduled minimum | 22.25 |
+| P1 conditional work | 1.75 |
+| P2 scheduled | 0 |
+| Sleep, meals and breaks | 10 |
+| Protected recovery and submission buffer | 4 |
+| **Total elapsed** | **38** |
+
+- **P0** means essential to the complete end-to-end demonstration. **P1** means a differentiator. **P2** means optional backlog after P0 and P1 stabilize. Estimates are aggressive timeboxes for small slices, including their tests. They are not measured delivery rates.
+- **Suggested clock** — Hours 0–11.5 cover T01–T06. Hours 11.5–21.5 reserve off-duty time, which may be split across the day. Hours 21.5–32.25 cover T07–T09 and T12–T15. Hours 32.25–34 are conditional T10–T11. Hours 34–38 remain protected, with two hours for recovery and two for final verification, packaging and submission. Do not submit externally without authorization.
+- T01 checks dependencies and provider readiness early. Work on only one approved task at a time. Follow dependency order, not numeric order. If access is blocked, keep the blocked task open and request approval for a dependency-independent next task. Never substitute a mock for a live acceptance result.
+- Drop T10 and T11 first if a task overruns. A local-only demo, unavailable RAG, missing WhatsApp delivery or unverified deployment is a partial result. Document it and seek a scope decision. Do not quietly reduce P0, weaken safeguards, consume rest time or provision cloud resources.
+- Paths marked **new** are proposals. Test IDs link to [TEST_PLAN.md](TEST_PLAN.md). Each row is an acceptance checklist. After execution, record actual hours and evidence in PROGRESS.md, then change status only when the required cases pass.
+
+## P0 · Essential path
+
+| ID · status | Priority | Hours | Depends on | Task and relevant files | Acceptance criteria | Required tests |
+|---|---|---:|---|---|---|---|
+| T00 · [x] Verified | P0 | 0 | — | Repository audit and baseline evidence. `SUPPORT_STUDIO_AUDIT.md`, `README.md` | Source inventory, startup boundaries, verified defects and gaps recorded. This closes the audit only. | B00 |
+| T01 · [x] Verified | P0 | 1.5 | T00 | Establish a safe execution baseline in `app.py`, `studio/scope.py`, `frontend/src/main.jsx`, `frontend/src/workspace.js`, `data_connection/db_models.py`, `rag/`, `alembic.ini`, `migrations/`, requirements and `tests/`. | Disposable PostgreSQL, Chrome bootstrap and session reuse, no GET provisioning, cleanup and schema checks passed. Readiness findings and external dependencies recorded in PROGRESS.md. | B01, S01, S03, D01 for current resources. 19 passed. |
+| T02 · [ ] Pending | P0 | 2 | T01 | Upload OpenAPI 3.0 JSON/YAML and display normalized operation preview. **New** `studio/api_hub/`, `studio/models.py`, `frontend/src/features/ApiHub.jsx`, `migrations/` | Two distinct fixtures import without application-specific code. Methods, paths, parameters, bodies, response schemas and security metadata survive. Unsafe or unsupported input fails explicitly. | I01, I02, S01 |
+| T03 · [ ] Pending | P0 | 2.5 | T02 | Generate disabled tools, edit bindings and execute allowlisted reads. **New** `studio/tools/`, `studio/policy/`, `migrations/`. Reuse `data_connection/secret_encryption.py` | Verified read hits each approved application. Invalid arguments, disabled tools and unauthorized destinations are rejected. Credentials stay private. Writes remain disabled pending T06. | I03, X01 (reads), X02, X03, S01 |
+| T04 · [ ] Pending | P0 | 1.5 | T03 | Generate specialist drafts and allow manual editing, tool assignment, revision, publish and pause. `app.py`, `frontend/src/App.jsx`, **new** `studio/agents/`, `migrations/` | Two distinct API catalogs produce appropriate editable drafts. Custom agent persists after reload. Cross-workspace references fail. Only published agents are eligible outside private tests. | A01, S01 |
+| T05 · [ ] Pending | P0 | 2 | T04 | Implement bounded supervisor, scoped conversation/run persistence, shared typed outputs and explicit two-step handoff. **New** `studio/runtime/`, `studio/models.py`, `migrations/` | Read-only routing discovers current published agents. A real lookup supplies the next call. Missing input prompts for clarification. No invented results or unlimited loops. | A02, A03, S02, O01 |
+| T06 · [ ] Pending | P0 | 2 | T05 | Add explicit grants and private single-use approval for one harmless sandbox POST. **New** `studio/policy/`, `studio/tools/`, `frontend/src/features/Approvals.jsx`, `migrations/` | Default denial. Digest, scope, expiry and tool revision checked at dispatch. Denial causes no request. Authorized disposable action executes once. Public sessions cannot grant approval. | P01, P02, X01 (sandbox), X03, S02 |
+| T07 · [ ] Pending | P0 | 1.5 | T06 | Prove cold Qwen retrieval and filter active knowledge per workspace and agent. `rag/managers/`, `rag/document_parsing/`, `rag/services/rag_service.py`, **new** `studio/knowledge.py` | Real embeddings work without an unexpected download. Source replacement, removal and revocation exclude old content. No global fallback. Keep unavailable retrieval disabled if tests fail and record the blocker. | K01, K02, K03, S01 |
+| T08 · [ ] Pending | P0 | 1.75 | T06 | Bind a website deployment, theme, snippet and session history to the shared supervisor. **New** `frontend/public/widget.js`, `frontend/src/widget/`, `studio/channels/web.py`, `migrations/` | A separate page embeds chat, queries a real application and resumes only its own session. Wrong origins and disabled deployments fail. No management credentials in the snippet. | W01, W02, S01, U01 |
+| T09 · [ ] Pending | P0 | 2.25 | T06 | Adapt WhatsApp verification, unique routing, durable inbox, deduplication and text delivery. `app.py`, **new** `studio/channels/whatsapp.py`, `studio/jobs.py`, `migrations/` | Authorized number maps to scoped runtime. Reject invalid signatures and unknown bindings. Replays and restarts do not duplicate work. Verify with fixtures here. Live delivery is a T13 release gate. | M01, M02, S01 |
+| T12 · [ ] Pending | P0 | 1.5 | T05, T06 | Extend existing test chat to run one tool or draft privately and show recorded steps, errors, latency and usage. `frontend/src/App.jsx`, **new** `frontend/src/features/Playground.jsx`, `studio/runtime/` | Trace matches actual requests, model selections, approvals and failures. Show a safe empty state. No hidden reasoning, secrets or fabricated outcomes. | O01, O02, P01 |
+| T13 · [ ] Pending | P0 | 1.75 | T07, T08, T09, T12 | Package and deploy on an authorized host, preferably existing AWS EC2. **New** `Dockerfile`, `compose.yaml`, `docs/runbook.md`. Inspect `frontend/vite.config.js` and model managers | Confirm target and deployment authorization first. Verify private administration, limited public ingress, persistent data, compatible inference, readiness and restart. Prove live text delivery with permission. Local packaging alone leaves deployment open. | D01, D02, M03, S03 |
+| T14 · [ ] Pending | P0 | 1.5 | T13 | Run two-application release rehearsal. **New** `tests/e2e/`, `frontend/tests/`. Record results in `PROGRESS.md` | Both controlled apps work through both channels. Verify isolated histories, a dependent call, an approval, a denial, pause, replay and trace accuracy. No real customer data. | E01, E02, S01, O02 |
+| T15 · [ ] Pending | P0 | 0.5 | T14 | Prepare reproducible handoff and demo. `README.md`, `PROGRESS.md`, `TASKS.md`, **new** `docs/runbook.md` | Operator can repeat setup and demonstrate both applications. Record deployment evidence, safe rollback, known limitations and submission checklist. Never label partial delivery complete. | D02, E02 |
+
+## P1 · Conditional differentiators
+
+| ID · status | Priority | Hours | Depends on | Task and relevant files | Acceptance criteria | Required tests |
+|---|---|---:|---|---|---|---|
+| T10 · [ ] Conditional | P1 | 0.75 | T15 | Suggest compatible producer and consumer fields. **New** `studio/api_hub/dependencies.py`, `frontend/src/features/ApiHub.jsx` | Display typed candidates with evidence, ambiguity and manual review. Never autoexecute. | I04, A03, E01 |
+| T11 · [ ] Conditional | P1 | 1 | T15 | Add validated cards and tables to both web surfaces. **New** `studio/runtime/responses.py`, `frontend/src/ui/` | Same schema and safe renderer in both views. Invalid payloads fall back to text. Recheck deployed build if changed. | U01, U02, W01, D02 |
+
+## P2 · Unscheduled estimates beyond the 38-hour plan
+
+Each P2 item also requires stable P0 and P1. Hours below must not be counted in the scheduled 24 hours. Re-estimate after the pilot.
+
+| ID · status | Priority | Hours | Depends on | Task and relevant files | Acceptance criteria | Required tests |
+|---|---|---:|---|---|---|---|
+| T16 · [ ] Backlog | P2 | 5 | T10, T11 | URL import, Swagger 2, OpenAPI 3.1 and manual REST entries. **New** `studio/api_hub/`, `frontend/src/features/ApiHub.jsx` | Equivalent operations normalize consistently. URL fetch obeys execution egress policy. | I01, I02, X02 |
+| T17 · [ ] Backlog | P2 | 4 | T10, T11 | Reviewed workflow discovery and independent parallel reads. **New** `studio/runtime/` | Bounded acyclic plans, typed edges and deterministic merges. No concurrent writes. | I04, A02, A03 |
+| T18 · [ ] Backlog | P2 | 3 | T10, T11 | Typed forms, confirmations and WhatsApp interactions. **New** `frontend/src/ui/`, `studio/channels/` | Action IDs expire, fields revalidate and visitor confirmation cannot grant authority. | U02, P02, M02 |
+| T19 · [ ] Backlog | P2 | 4 | T10, T11 | Named knowledge bases, grants and revision history. **New** `studio/knowledge.py`, `studio/agents/`, `migrations/` | Reassignment immediately changes authorized results. Historical versions are reviewable. | K02, K03, A01, S01 |
+| T20 · [ ] Backlog | P2 | 3 | T10, T11 | Optional approved model adapter and usage filters. **New** `studio/runtime/`, `frontend/src/features/Playground.jsx` | Verify provider access, privacy authorization, structured choices, honest failures and usage counts while preserving local operation. | A02, O01, O02 |
+
+User authentication remains deferred outside this checklist. A public multi-tenant release requires a separate identity and security workstream. No task authorizes provisioning, external communication, paid usage or a commit.

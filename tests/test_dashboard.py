@@ -1,0 +1,91 @@
+"""Opt-in browser smoke test using installed Chrome with an ephemeral profile."""
+import os
+from pathlib import Path
+import socket
+import subprocess
+from threading import Thread
+import time
+
+import pytest
+from sqlalchemy import select, func
+from starlette.staticfiles import StaticFiles
+import uvicorn
+
+import app as api
+from data_connection.db_models import Company
+
+
+@pytest.mark.skipif(not os.getenv("STUDIO_TEST_CHROME"), reason="Set STUDIO_TEST_CHROME to run the browser smoke test")
+def test_dashboard_bootstraps_before_first_reads(sessions, service, tmp_path, monkeypatch):
+    # No real .env inputs, public files, Google scripts or non-loopback API.
+    frontend = Path(__file__).resolve().parents[1] / "frontend"
+    output = tmp_path / "build"
+    subprocess.run(
+        ["node", "--input-type=module", "-", str(output)],
+        input="""
+import { build } from 'vite'
+await build({
+  envDir: false, configLoader: 'runner', publicDir: false,
+  define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('') },
+  build: { outDir: process.argv[2], emptyOutDir: false },
+})
+""",
+        cwd=frontend, check=True, timeout=45, text=True,
+        env={key: val for key, val in os.environ.items() if not key.startswith("VITE_")},
+    )
+    page = output / "index.html"
+    html = page.read_text(encoding="utf-8")
+    page.write_text(html.replace(
+        "<head>", """<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'">"""
+    ), encoding="utf-8")
+    files = StaticFiles(directory=output, html=True)
+    seen = []
+
+    async def combined(scope, receive, send):
+        if scope["type"] != "http":
+            return await api.app(scope, receive, send)
+        if scope["path"].startswith(("/assets/", "/index.html", "/favicon")):
+            return await files(scope, receive, send)
+
+        async def record(message):
+            if message["type"] == "http.response.start":
+                seen.append((scope["path"], message["status"]))
+            await send(message)
+
+        await api.app(scope, receive, record)
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        monkeypatch.setattr(api, "DASHBOARD_ORIGIN", origin)
+        server = uvicorn.Server(uvicorn.Config(
+            combined, log_config=None, access_log=False, ws="none", interface="asgi3",
+        ))
+        thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                time.sleep(0.05)
+            assert server.started
+            profile = tmp_path / "browser"
+            for _ in range(2):
+                result = subprocess.run([
+                    os.environ["STUDIO_TEST_CHROME"], "--headless", "--no-first-run",
+                    f"--user-data-dir={profile}", "--disable-background-networking",
+                    "--disable-sync", "--no-default-browser-check", "--disable-extensions",
+                    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                    "--virtual-time-budget=3500", "--dump-dom", origin + "/index.html",
+                ], capture_output=True, check=True, timeout=40)
+                assert b"Your support workspace" in result.stdout
+                assert seen[0] == ("/workspace/bootstrap", 200)
+                assert seen.count(seen[0]) == 1
+                assert {("/agents", 200), ("/google/status", 200), ("/whatsapp/config", 200)} <= set(seen)
+                with sessions() as db:
+                    assert db.scalar(select(func.count()).select_from(Company)) == 1
+                seen.clear()
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+            assert not thread.is_alive()

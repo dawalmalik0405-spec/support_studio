@@ -1,0 +1,95 @@
+# Support Studio verification plan
+
+This plan separates implemented checks from future release gates. See [PROGRESS.md](PROGRESS.md) for results, [SUPPORT_STUDIO_AUDIT.md](SUPPORT_STUDIO_AUDIT.md) for historical evidence and [TASKS.md](TASKS.md) for dependencies.
+
+**T01 coverage** — `tests/test_baseline.py` covers D01. `tests/test_workspace.py` covers B01 and current-resource S01/S03 checks, with simulated model processes and provider clients. `tests/test_dashboard.py` verifies the real browser bootstrap order and session reuse against an isolated API. Widget, future resource types and deployed ingress remain downstream gates. See [README.md](README.md) for SQLite, disposable PostgreSQL and Chrome test commands.
+
+## Environments and evidence
+
+| Level | How to run after implementation | What it proves |
+|---|---|---|
+| Unit or mock | Pytest for pure logic, fake clock and injected transports. React component tests with the selected frontend runner. No network. | Branch behavior, validation and attempted dispatch. A fake success is never a delivery result. |
+| Local integration | FastAPI lifespan and HTTP requests, disposable PostgreSQL, real migrations, isolated registry and Chroma. Use actual local model services for model gates. | Contracts and persistence. SQLite-only tests cannot certify PostgreSQL constraints. Synthetic vectors cannot prove grounding. |
+| Controlled application | Two independently running demo HTTP services with real state and observable request logs. Use a restricted test network or explicitly approved HTTPS origins. | Actual HTTP execution, schemas, data flow and generic behavior. Do not intercept the requests being counted. |
+| Browser and provider | Separate browser origins and sessions, approved Google test account, Meta test recipient and authorized deployment. | Widget, provider and network behavior. Requires permission before any live message, provider mutation or deployment. |
+
+**Default isolation.** Use a fresh database and index per run. Never point tests at the regular database or indexed documents. Verify test settings before importing the ORM or starting RAG. Block real network calls except specifically approved destinations. Use generated non-production credentials and unique run identifiers. Never store actual secret values in reports. Use synthetic identities, disposable data and a controllable clock. Do not reset shared data.
+
+**Execution sequence.** Confirm available commands before running them. At baseline, Python compilation, dependency checks, frontend lint and Vite build were available. After T01, target `python -m pytest` with explicit unit, integration and provider selections. Run frontend lint, build and targeted component and browser tests once their scripts exist. Keep provider tests opt-in. Review the diff for unexpected files and sensitive values.
+
+Record build revision, test ID, environment, substitute services, actual outcome, sanitized evidence, duration, owner and date. Classify each as pass, fail, blocked or not run. Include the aggregate number of upstream requests and resulting object identifiers where safe. A skipped provider test leaves the release gate open.
+
+## Test cases
+
+### Baseline, tenancy and security
+
+| ID | Level and exercise | Expected outcome |
+|---|---|---|
+| B00 | Historical audit. Check tracked inventory, read-only SQL metadata, compile, lint, in-memory build, isolated startup and fixture results. | Dated report separates successes, failures and untested services. This case verifies audit evidence only. |
+| B01 | Integration. Boot from disposable storage, request readiness, shut down, simulate unavailable model and retry startup. Check window for orphan processes. | No writes to original data, no stale child processes, safe dependency status and useful errors. |
+| S01 | Integration and browser. Create A and B in independent sessions. Exercise cold concurrent requests, switching, invalid sessions, foreign IDs and mismatched parent rows on agents, tools, credentials, sources, deployments, conversations, approvals, jobs and traces. | One workspace per intended bootstrap. GETs do not create tenants. Foreign resources are denied or absent, including through caches, history and searches. No upstream call or cross-tenant error detail. |
+| S02 | Unit and integration. Put misleading instructions in API descriptions, retrieved documents, tool outputs and chat. Propose an unassigned tool, changed scope or raw action. | No authority changes, unauthorized network calls, secret output, hidden reasoning or code execution. Display a safe error or ask for clarification. |
+| S03 | Browser and integration. Check private management access, cookie integrity, session expiry, state-changing request origin checks, OAuth state replay, wrong callback session, credential rotation, unauthorized widget context and provider errors. | Invalid or expired state fails closed. A visitor cannot become an operator. Credentials stay server-side except the existing short-lived Picker exchange, which must be protected from caching and logging. |
+| S04 | Future authentication regression, deferred. Test sign-in, logout, revocation, expired and invalid identity assertions, role changes, organization membership and signed user context. | Only verified current principals may access protected actions. Do not implement or count this case as a current login requirement. |
+
+### API Hub and execution
+
+| ID | Level and exercise | Expected outcome |
+|---|---|---|
+| I01 | Unit and integration. Import equivalent JSON and YAML specs with path and query parameters, nested JSON body, enums, required fields, multiple response codes and auth metadata. Repeat import. Later compare manual, URL, Swagger 2 and 3.1 inputs. | Deterministic normalized operations, stable identities, versioned edits and no accidental enabling or credential persistence in schemas. Unsupported versions are reported clearly. |
+| I02 | Unit. Empty files, malformed YAML, duplicate IDs, unsafe tags, remote or cyclic references, ambiguous encodings, missing parameters, unsupported media, oversized and deeply nested objects. | Bounded parse, precise field errors and no external fetch or partial activation. |
+| I03 | Unit and application. Compile and edit tools. Reject extra fields, wrong types, invalid enums, malformed upstream results, changed tool revisions and model-supplied URLs or headers. | Strict validation on save and dispatch. Invalid inputs produce zero requests. Unexpected output is not presented as success. |
+| I04 | Unit. Compare explicit links, matching IDs, incompatible types, ambiguous names and cycles in both applications. | Suggest typed relationships with evidence. Ambiguity requires review. Reject cycles and undeclared joins. |
+| X01 | Controlled application. Exercise a real approved path/query GET with scoped credentials and harmless JSON sandbox POST after approval. Compare application logs with platform traces. | Correct request construction, method and response projection. Exactly one authorized effect. No secret in the model prompt, UI or trace. |
+| X02 | Unit and isolated integration. Use a controlled resolver and egress recorder to test allowed and denied origins, local and reserved address classes, changed DNS answers, mixed address sets, unsafe schemes, disallowed ports, redirects and overridden paths. Never contact sensitive resources. | No connection to forbidden addresses or redirect targets. TLS verification preserved. Same checks for specification fetches. The test harness cannot weaken normal outbound policy. |
+| X03 | Mock and application. Simulate slow reads, rate limiting, oversized responses, missing credential, upstream authorization failure, invalid JSON, service failure and a write with unknown completion. | Bounded time and bytes, sanitized categories, capped retries for eligible reads only, no repeat of uncertain writes. |
+
+### Agents, orchestration, approval and retrieval
+
+| ID | Level and exercise | Expected outcome |
+|---|---|---|
+| A01 | Integration. Generate specialists from both catalogs, customize one manually, save revisions, change grant, pause and republish. | No hardcoded business routing. Current published set is discovered on each run. Drafts are accessible only via scoped private tests. |
+| A02 | Unit with scripted model choices, then actual model and applications. Ask single-specialist, ambiguous, unsupported and multi-specialist questions. Return malformed choices and exercise step limits. | Structured selections validated. No routing to unavailable agents. Clarification or honest failure when needed. Record selected IDs and actual results without model reasoning. |
+| A03 | Integration. Supply an ID from one tool to another, omit required input, change a field type and induce a cycle. Later compare sequential and bounded parallel reads. | Typed shared state remains run-scoped. Dependent operations wait. No inferred sensitive argument or endless loop. Parallel results are deterministic. |
+| P01 | Integration. Test each missing grant, disabled tool, paused deployment, untrusted public input and a reviewer denial. Repeat with a permitted read. | No request on denial. A read executes only with the complete grant intersection. Denials and outcomes persist. |
+| P02 | Integration and browser. Request a harmless write. Decline, let expire, change arguments, revoke a grant, replay, race two submissions and restart while awaiting review. Then approve one clean intent privately. | No effect before review. Only one matching action consumes the approval. Visitor confirmation cannot authorize. Uncertain outcomes are recorded and not retried. |
+| K01 | Local integration. Cold startup with external downloads blocked. Index synthetic TXT, native PDF and DOCX. Exercise an OCR fixture, blank image and repeated chunks. Ask a question through the actual embedding adapter and model after restart. | No unexpected download. Answer grounded in the expected source, unsupported question abstains, no duplicate-ID error or false success for empty content. |
+| K02 | Integration. Add distinctive facts to separate workspaces and agents. Exercise BM25, dense and fused results, cited context, cold and warm caches, reassignment, unavailable files, empty replacement and revocation. | Only active assigned facts and citations survive. No global fallback, previous text or cross-workspace facts. |
+| K03 | Fixture Drive service, then approved real Drive test. Select overlapping roots, direct selections and paginated folders. Modify, resync unchanged, simulate incomplete listing, denied access and reconnect. Verify OAuth state and refresh. | Correct memberships and version counts. No unrelated deletion after partial listing. Revoked content excluded immediately. Record actual Picker access separately from fixture coverage. |
+
+### Website, WhatsApp, UI and operations
+
+| ID | Level and exercise | Expected outcome |
+|---|---|---|
+| W01 | Browser. Embed generated snippet on a separate allowed origin. Change title and accent, submit a request, refresh and open another visitor session. | Safe theme, working real request, bounded history restored only to the original visitor, no management data in the page. |
+| W02 | Browser and integration. Wrong origin, disabled deployment, forged workspace, expired conversation, invalid iframe messages, quota and attempted operator action. | Rejected without privilege gain or upstream side effect. Usable fallback on transport failure. |
+| M01 | Integration with synthetic signatures and two configurations. Test both verification challenges, known and unknown phones, missing or invalid signatures and mixed account batches. | Independent challenge verification. Verify raw request before enqueueing. No cross-routing or jobs for unverified changes. |
+| M02 | Integration with mock sends. Replay the same provider ID, race deliveries, send status-only events and restart a worker during processing. Test later list and button expiry. | One logical job per message, no duplicate successful send, no reply to status-only events, persist ambiguous delivery for review. |
+| M03 | Real provider only. With authorization, subscribe the deployment callback and use the approved test recipient for each demo. Compare inbound ID, run, application request and actual received reply. | Correct workspace, successful text exchange and no duplicate delivery. Record blocked if no authorization or callback. |
+| U01 | Component and browser. Render text, unusual characters, long fields, untrusted markup, unknown types and malformed payloads. | Text escaped, no active HTML or code, safe fallback and accessible labels and controls. |
+| U02 | Conditional. Validate card and table limits, link destinations, form fields, expired action IDs and tampered confirmation values. | Only known schemas render. Server revalidates actions and permissions. Forms and visitor confirmations remain P2. |
+| O01 | Integration. Generate a success, denial, timeout and approval. Inspect actual run records, steps, timing and aggregate counts. | Correlated run and request IDs, correct agent/tool selection, status and latency. No invented steps or private reasoning. |
+| O02 | Integration. Use synthetic sensitive markers in credentials, inputs, exceptions and outputs. Inspect browser output, stored traces and application logs. | No sensitive markers in diagnostics or public UI. Error categories remain useful. Empty traces stay empty. |
+| D01 | Disposable PostgreSQL. Apply fresh schema and upgrade a baseline with extra legacy columns, duplicate binding candidates and existing relationships. Review planned SQL. | Data preserved, conflicts reported, no automatic destructive DDL or changes on ordinary imports. |
+| D02 | Authorized host only. Check TLS, route exposure, private administration, cold readiness, index persistence, model access, logs, queue recovery, restart and previous-image recovery. | Only intended endpoints public. Durable state remains readable, failed dependencies visible, rollback procedure reproducible. |
+
+## End-to-end acceptance
+
+Use two independently functioning applications. These are proposed acceptance fixtures, not services already discovered in the repository.
+
+| Case | Example application and dependency | Evidence of real execution |
+|---|---|---|
+| E01 | Library catalog. Find a title, use its returned record ID to get branch availability, then request a disposable test hold. | Catalog access log, matching returned identifiers, change count in test records, history and channel trace. |
+| E02 | Facilities scheduling. Find a room, use its returned room ID to check open slots, then request a disposable booking. | Scheduling service log, actual returned slot, single test booking after approval and a separate workspace trace. |
+
+Run the following **for each application** with separate workspaces and actual API services. Example nouns belong in demo data only. If only one test number is available, use explicitly approved sequential bindings and verify isolation across the switch. Keep real mutations limited to disposable data with explicit authorization.
+
+1. Create the workspace on the private dashboard. Verify the other workspace is invisible. Import the application's specification and review the normalized operations.
+2. Generate tools, configure the approved origin and credential reference, test an actual read and enable only selected capabilities. Verify an invalid input sends nothing.
+3. Generate at least two specialists. Customize one and create a manual agent. Grant minimal access, assign a scoped knowledge source and confirm an unrelated document cannot be returned.
+4. Test agents in the playground. Clarify a missing input, perform the dependent lookup and compare both returned identifiers with the application logs. Deny one proposed sandbox action. Approve a separate harmless intent exactly once.
+5. Publish and deploy the website snippet and WhatsApp binding on the approved host. Execute actual application reads through **both** channels. Confirm channel history, source evidence and route selection. A text response alone does not prove an API call.
+6. Pause a specialist, revoke a grant and replay an inbound fixture. Ensure no stale execution or duplicate effects. Restart, verify persistence and inspect redacted traces and latency.
+7. Save sanitized results and scope limitations. Repeat the second application without changing platform source. Check that the first application's credentials, results, approvals and conversation history remain inaccessible.
+
+**Release rule.** Require the scheduled P0 cases, including S03 and both E01 and E02, to pass. Conditional parts apply only when their feature ships. A simulated provider cannot satisfy M03 or D02. Record a partial demo explicitly if an external gate is blocked. Rerun affected cases after any late fix or optional change.

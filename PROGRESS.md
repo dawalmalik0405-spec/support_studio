@@ -1,0 +1,88 @@
+# Support Studio progress
+
+**Baseline recorded 19 December 2026 · branch main · application revision a5095be**
+
+**Status** — T01 verified. The local dashboard now bootstraps a workspace before reading data. The seven-table Alembic baseline was exercised on disposable databases only. No application database was migrated or stamped. No login or cloud deployment was added.
+
+[Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
+
+## Current work and budget
+
+| State | Items |
+|---|---|
+| Verified complete | T00 repository audit, documentation setup and T01 safe execution baseline. |
+| In progress | None. The approved implementation boundary ends at T01. |
+| Next recommended | **T02** bounded OpenAPI 3.0 JSON/YAML upload and normalized operation preview. |
+| Pending P0 | T02–T09, T12–T15. Existing components still need their task-specific acceptance tests. |
+| Conditional P1 | T10 dependency suggestions and T11 cards/tables only after P0 is stable. |
+| Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
+
+**Planning budget** — Approximately 13 minutes elapsed and active on T01, including test execution and review. About 37 h 47 min of the assumed 38-hour window remains if it began with T01. Remaining scheduled work is 20.75 P0 hours and 1.75 conditional P1 hours. Keep 10 hours off duty and four protected hours for recovery and submission. Reconcile with the actual submission clock when known.
+
+## T01 verification · 19 December 2026
+
+- **Changes** — `studio/scope.py`, `app.py` and the React entry point now bootstrap explicitly and reuse the existing signed cookie. Ordinary GETs no longer create companies or import legacy WhatsApp settings. Protected management writes require the dashboard origin. Foreign agent bindings fail closed. Picker responses disable caching. `rag/managers/` and `rag/services/rag_service.py` now handle model process exits, partial startup cleanup and private readiness with schema probes.
+- **Storage** — `data_connection/db_models.py`, `alembic.ini` and `migrations/` replace import-time DDL with a frozen baseline. Fresh setup, rerun, explicit legacy adoption, preservation of extra columns and refusal of partial or conflicting data were tested. Resolved SQLite UUID reflection failures by using SQLAlchemy's portable type. PostgreSQL still uses native UUIDs. The active database remains unversioned unless separately adopted. Existing duplicate phone bindings must be reconciled before adopting this baseline there.
+- **Checks** — Installed Alembic and pytest with their dependencies in the existing virtual environment. Declared the existing session dependency. `pip check`, frontend lint and a Vite production build with environment loading disabled passed. Reviewed offline migration SQL. `python -m pytest -q` gave 18 passes and one opt-in browser skip. With PostgreSQL 18 and headless Chrome enabled, all 19 tests passed. The Google client library emitted one Python 3.11 future support warning.
+- **Evidence boundaries** — Real loopback Uvicorn, disposable PostgreSQL and a fresh Chrome profile verified two dashboard loads, the first request order, cookie reuse and exactly one workspace. B01, S01, S03 and D01 cover current resources. Failure, cleanup and provider cases used controlled substitutes. Both already-running local llama.cpp health endpoints returned 200. Tokenization and grounding remain T07 gates. No live provider calls, external messages, application restart, index changes or cloud actions were performed for T01.
+- **Preflight** — The operator confirmed WhatsApp was working before T01. Duplicate routing remains open for T09. No live delivery was re-tested. Google access, two approved demo services and an authorized deployment target remain unverified. Docker CLI was unavailable. A pip dry run resolved LangGraph 1.3.5 with the pinned requirements. It was not installed or executed. Local models remain the current runtime.
+- **Handoff** — Restart the local API with the README command before refreshing the updated dashboard. Keep the existing browser profile and cookie. Rehearse migration only on disposable storage. The original running backend was left intact.
+
+## What the audit established
+
+The 37 tracked files include 22 Python modules, a React/Vite SPA with four views, a FastAPI application with 19 operations and seven SQLAlchemy models. PostgreSQL stores workspace and integration metadata. A SQLite registry, persistent Chroma collection, in-memory BM25 and local Qwen models support RAG. Five pre-existing untracked frontend assets were preserved. No application source changes were detected between the audit and documentation pass.
+
+| Check actually run | Result | Evidence boundary |
+|---|---|---|
+| Python compilation and dependencies | 22 modules compiled, 20 direct pins matched, pip check passed | Existing environment only. No fresh install. |
+| Existing tests | unittest discovery found zero. No frontend test script, pytest installation or tracked CI suite at audit time. | No automated product coverage claim. |
+| Frontend | ESLint passed, Vite built in memory and served the root and source modules with HTTP 200 | Environment injection disabled. No actual browser walkthrough. |
+| Database | Local PostgreSQL read-only metadata checks passed. All seven modeled tables and expected columns present. | Three extra nullable WhatsApp columns on agents. No row-level security on these tables. No business records inspected. |
+| Startup | ASGI lifespan and both model processes started in about 74 seconds including imports. Root and OpenAPI returned 200. | Temporary source copy, read-only PostgreSQL import, disposable index. No public server or existing index test. |
+| Agent and session operations | Creation, update, source listing, empty-chat validation and foreign-workspace denial observed | Disposable SQLite sessions. Null agent name update returned 500. |
+| Local model and parsing | Short generated answer, direct 1,024-dimensional embedding, native PDF and DOCX extraction passed | Real local inference. No proof of end-to-end answer quality. |
+| Application embedding | **Failed offline** on uncached tiktoken data for both query and document paths. Synthetic Drive indexing returned 500. | The direct embedding server worked independently. A warm cache was not tested. |
+| Fixture ingestion | One TXT indexed, unchanged sync skipped and other-agent lookup empty | Fake Drive transport and synthetic vectors, real registry, Chroma and BM25. |
+| WhatsApp fixtures | Encrypted storage, saved flags and known-phone unsigned rejection observed. Signed synthetic batch accepted. | Outbound delivery mocked. Multi-workspace selection and replay defects reproduced. |
+
+No live Google or Meta API exchange, provider mutation, paid provisioning, external message or cloud deployment was performed. The ad hoc audit checks are documented evidence, not a committed test suite.
+
+## Open defects and security concerns
+
+| Finding | Evidence and release impact | Owner task |
+|---|---|---|
+| Local management boundary | T01 fixed company creation on reads. A signed session cannot establish operator identity. Restrict public ingress to approved paths. | T13 |
+| Existing data and startup | Import-time DDL is gone. The existing duplicate binding blocks safe adoption until resolved. Normal RAG startup still reconciles local uploads. | T07, T09 |
+| Invalid updates | Explicit null name produced 500. The UI lacks an editor and an enforced publish lifecycle. | T04 |
+| Offline retrieval and stale content | Unavailable files stayed searchable. Empty replacements reported success while old text remained. Repetition produced duplicate chunk IDs. A parent and nested root recorded only one membership. | T07 |
+| Knowledge isolation | Shared vector collection, global CLI, process-local caches and incomplete source connection binding. Blank-image OCR returned no text. | T07 |
+| WhatsApp misrouting | Saving B invalidated A's verification. Duplicate phone IDs were accepted. Two phone IDs in a synthetic batch used one agent. Replay doubled mock sends. | T09 |
+| Transport and logging | Local HTTP OAuth settings, process-local state, raw exception exposure and limited request budgets. No general policy or controlled HTTP executor. | T01, T03, T06, T12, T13 |
+| Deployment | No container or CI configuration. Docker and Podman were not available on PATH. Fixed-port Windows model binaries require a hosting decision. | T01, T13 |
+
+## Reuse and architecture decisions
+
+- Keep the React shell, CSS, avatar, file scanning, hashing, chunking, prompt loading, parsing and ranking where regression tests pass. Adapt API routes, ORM models, OAuth, source reconciliation, vector management, inference and WhatsApp transport.
+- Build API import, tool bindings, grants, scoped execution, supervisor, approvals, deployments, conversation persistence, durable jobs, telemetry and widget inside a modular monolith. These are proposed components.
+- **Latest scope decision** — No user login, account system or verified end-user context now. Keep operator access private and public capabilities narrowly restricted. Continue provider credential handling, signed sessions, source authorization, webhook verification and server-side workspace checks. This supersedes the historical audit's identity-gateway assumption and earlier time allocation.
+- Prefer a bounded LangGraph supervisor after compatibility checks. Existing Qwen and LangChain integrations are the local starting point. No NVIDIA Nemotron integration was found. Do not depend on hosted inference without permission.
+- Prioritize one end-to-end workflow repeated against two real demo applications. Approval applies only to an authorized, harmless sandbox effect. Do not expose consequential actions to anonymous visitors.
+
+## External blockers and decisions
+
+1. **Scope** — T01 is complete. T02 has not started. Resolve the legacy adoption conflict before applying later revisions to existing data. Fresh disposable databases can proceed independently.
+2. **Clock and capacity** are assumed. Confirm remaining elapsed time when starting. Drop conditional work before sacrificing release checks.
+3. **Two demo applications** need controlled, reachable API specifications and permission to run safe requests. Library catalog and facilities scheduling are proposed examples. Their availability has not been verified.
+4. **Provider acceptance** needs an approved Google test account, Meta test phone and recipient, callback and permission for live exchanges. Real deliveries and external effects need explicit authorization.
+5. **Deployment** needs an authorized host, HTTPS and a compatible model runtime. No AWS provisioning or paid service use is authorized. Without a suitable target, deployment stays blocked.
+6. **Model choice** defaults to the existing local path. A hosted provider, permission to transmit data or a material orchestration change requires a recorded decision.
+
+## Change log and handoff
+
+| Date | Work | Result |
+|---|---|---|
+| 2026-12-19 | T00 audit | Added SUPPORT_STUDIO_AUDIT.md. Recorded verified behavior, failures and limits. |
+| 2026-12-19 | Documentation setup | Added AGENTS.md, PROJECT_SPEC.md, ARCHITECTURE.md, TASKS.md, PROGRESS.md and TEST_PLAN.md. No implementation, installation, deployment or commit. |
+| 2026-12-19 | T01 | Verified isolated startup, readiness, scoped workspace bootstrap, additive migration baseline and tests. Updated operator guidance, architecture and verification plan. |
+
+**After each implementation attempt** update this document and TASKS.md. Append task ID, date, actual elapsed and active hours, files changed, executed checks, observed results, evidence type, remaining blockers, next task and revised budget. Preserve failed or skipped results until superseded by a specific verified run. Record the commit only when authorized and created.

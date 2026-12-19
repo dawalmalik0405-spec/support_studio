@@ -40,13 +40,16 @@ class LLMManager:
       print("Starting Qwen3 model...")
 
       for _ in range(60):
+          if self.process.poll() is not None:
+              self.stop()
+              raise RuntimeError("Chat llama-server exited before startup.")
           try:
               health = requests.get(
                   f"{self.SERVER_URL}/health",
                   timeout=1
               )
 
-              if health.status_code == 200:
+              if health.status_code == 200 and self.process.poll() is None:
                   print("Qwen3 model is ready.")
                   break
 
@@ -56,8 +59,7 @@ class LLMManager:
           time.sleep(1)
 
       else:
-          self.process.terminate()
-          self.process = None 
+          self.stop()
           raise RuntimeError("llama-server failed to start.")
 
         

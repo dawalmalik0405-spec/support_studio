@@ -11,10 +11,10 @@ from sqlalchemy import (
     UniqueConstraint,
     Index,
     JSON,
+    Uuid,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from data_connection.db import Base, engine
+from data_connection.db import Base
 
 
 
@@ -24,7 +24,7 @@ class Company(Base):
     __tablename__ = "companies"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
     )
@@ -53,13 +53,13 @@ class DriveConnection(Base):
     __tablename__ = "drive_connections"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
     )
 
     company_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("companies.id"),
         nullable=False,
         index=True,
@@ -95,13 +95,13 @@ class ConnectedFolder(Base):
     __tablename__ = "connected_folders"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
     )
 
     connection_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("drive_connections.id"),
         nullable=False,
         index=True,
@@ -145,20 +145,20 @@ class Document(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
     )
 
     company_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("companies.id"),
         nullable=False,
         index=True,
     )
 
     folder_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("connected_folders.id"),
         nullable=False,
         index=True,
@@ -203,10 +203,10 @@ class Agent(Base):
     __tablename__ = "agents"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     company_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("companies.id"), nullable=False, index=True
+        Uuid(as_uuid=True), ForeignKey("companies.id"), nullable=False, index=True
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
@@ -242,10 +242,10 @@ class AgentDriveSource(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     agent_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("agents.id", ondelete="CASCADE"),
+        Uuid(as_uuid=True), ForeignKey("agents.id", ondelete="CASCADE"),
         nullable=False, index=True,
     )
     drive_item_id: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -272,14 +272,14 @@ class WhatsAppConnection(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     company_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("companies.id", ondelete="CASCADE"),
+        Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False, index=True,
     )
     agent_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("agents.id", ondelete="CASCADE"),
+        Uuid(as_uuid=True), ForeignKey("agents.id", ondelete="CASCADE"),
         nullable=False, index=True,
     )
     phone_number_id: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -296,6 +296,3 @@ class WhatsAppConnection(Base):
 
     company = relationship("Company")
     agent = relationship("Agent")
-
-
-Base.metadata.create_all(bind=engine)

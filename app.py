@@ -12,13 +12,14 @@ from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
 from google.oauth2.credentials import Credentials
 from googleapiclient.errors import HttpError
 from google.auth.transport.requests import Request as GoogleRequest
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from data_connection.db import SessionLocal, get_db
 from data_connection.db_models import (
@@ -30,6 +31,7 @@ from data_connection.db_models import (
 )
 from data_connection.secret_encryption import decrypt_secret, encrypt_secret
 from rag.services.rag_service import RAGService
+from studio.scope import DASHBOARD_ORIGIN, bootstrap_workspace, workspace_for_request
 
 from data_connection.google_drive import (
     Oauth,
@@ -48,19 +50,38 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     service = RAGService()
-    service.start()
-    app.state.rag_service = service
     try:
+        service.start()
+        app.state.rag_service = service
         yield
     finally:
+        app.state.rag_service = None
         service.stop()
 
 
 app = FastAPI(title="Support Agent Platform API", lifespan=lifespan)
 
+
+@app.middleware("http")
+async def private_dashboard(request: Request, call_next):
+    # Only the Meta endpoint belongs on the public development tunnel.
+    if request.url.path != "/whatsapp/webhook":
+        local = {"127.0.0.1", "::1", "localhost"}
+        if (not request.client or request.client.host not in local
+                or request.url.hostname not in local
+                or any(header in request.headers for header in (
+                    "forwarded", "x-forwarded-for", "x-forwarded-host", "x-original-host",
+                ))):
+            return JSONResponse({"detail": "Private dashboard."}, status_code=403)
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            if request.headers.get("origin") != DASHBOARD_ORIGIN:
+                return JSONResponse({"detail": "Invalid dashboard origin."}, status_code=403)
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[DASHBOARD_ORIGIN],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -78,9 +99,28 @@ def home():
     return {"message": "Google Drive API is running"}
 
 
+@app.get("/ready")
+def readiness(request: Request, db: Session = Depends(get_db)):
+    service = getattr(request.app.state, "rag_service", None)
+    if not service or not service.is_ready():
+        raise HTTPException(503, "Model service unavailable.")
+    try:
+        for table in Company.metadata.sorted_tables:
+            db.execute(select(table).limit(0))
+    except SQLAlchemyError:
+        raise HTTPException(503, "Database or schema unavailable.") from None
+    return {"ready": True}
+
+
+@app.post("/workspace/bootstrap")
+def initialize_workspace(request: Request, db: Session = Depends(get_db)):
+    bootstrap_workspace(request, db)
+    return {"ready": True}
+
+
 @app.get("/google/login")
 def google_login(request: Request, db: Session = Depends(get_db)):
-    _workspace_for_request(request, db)
+    workspace_for_request(request, db)
     # Create an identifier for this browser session.
     if "session_id" not in request.session:
         request.session["session_id"] = secrets.token_urlsafe(32)
@@ -102,7 +142,7 @@ def google_callback(request: Request, db: Session = Depends(get_db)):
     if error:
         raise HTTPException(
             status_code=400,
-            detail=f"Google authorization failed: {error}",
+            detail="Google authorization failed.",
         )
 
     if not state or not code:
@@ -120,6 +160,7 @@ def google_callback(request: Request, db: Session = Depends(get_db)):
             detail="Invalid OAuth state. Start login again.",
         )
 
+    workspace = workspace_for_request(request, db)
     flow = oauth_flows.pop(state, None)
 
     if flow is None:
@@ -134,7 +175,6 @@ def google_callback(request: Request, db: Session = Depends(get_db)):
         if not credentials.refresh_token:
             raise ValueError("Google did not return a refresh token; reconnect and grant offline access.")
 
-        workspace = _workspace_for_request(request, db)
         account_email = get_account_email(credentials)
         connection = db.scalar(
             select(DriveConnection).where(DriveConnection.company_id == workspace.id)
@@ -160,7 +200,7 @@ def google_callback(request: Request, db: Session = Depends(get_db)):
         )
 
     except Exception as exc:
-        print(f"OAuth callback error: {type(exc).__name__}: {exc}")
+        logger.warning("OAuth callback failed (%s).", type(exc).__name__)
         raise HTTPException(
             status_code=400,
             detail="Failed to exchange Google authorization code",
@@ -169,7 +209,7 @@ def google_callback(request: Request, db: Session = Depends(get_db)):
 
 @app.get("/google/status")
 def google_status(request: Request, db: Session = Depends(get_db)):
-    workspace = _workspace_for_request(request, db)
+    workspace = workspace_for_request(request, db)
     connection = db.scalar(
         select(DriveConnection).where(DriveConnection.company_id == workspace.id)
     )
@@ -254,7 +294,7 @@ def google_picker_token(request: Request, db: Session = Depends(get_db)):
         _persist_rotated_refresh_token(connection, credentials, db)
 
         # Return only the short-lived access token, never the refresh token.
-        return {"access_token": credentials.token}
+        return JSONResponse({"access_token": credentials.token}, headers={"Cache-Control": "no-store"})
 
     except HTTPException:
         raise
@@ -296,27 +336,8 @@ class WhatsAppConfigRequest(BaseModel):
     verify_token: str = ""
 
 
-def _workspace_for_request(request: Request, db: Session) -> Company:
-    """Resolve the prototype workspace associated with this signed browser session."""
-    workspace_id = request.session.get("workspace_id")
-    if workspace_id:
-        try:
-            workspace = db.get(Company, uuid.UUID(str(workspace_id)))
-        except (ValueError, TypeError, AttributeError):
-            workspace = None
-        if workspace:
-            return workspace
-
-    workspace = Company(company="My Workspace")
-    db.add(workspace)
-    db.commit()
-    db.refresh(workspace)
-    request.session["workspace_id"] = str(workspace.id)
-    return workspace
-
-
 def _drive_connection_for_request(request: Request, db: Session):
-    workspace = _workspace_for_request(request, db)
+    workspace = workspace_for_request(request, db)
     connection = db.scalar(
         select(DriveConnection).where(DriveConnection.company_id == workspace.id)
     )
@@ -366,7 +387,7 @@ def _agent_payload(agent: Agent) -> dict:
 
 @app.get("/agents")
 def list_agents(request: Request, db: Session = Depends(get_db)):
-    workspace = _workspace_for_request(request, db)
+    workspace = workspace_for_request(request, db)
     agents = db.scalars(
         select(Agent).where(Agent.company_id == workspace.id).order_by(Agent.created_at)
     ).all()
@@ -383,7 +404,7 @@ def create_agent(
     if not name:
         raise HTTPException(status_code=400, detail="Agent name is required.")
 
-    workspace = _workspace_for_request(request, db)
+    workspace = workspace_for_request(request, db)
     agent = Agent(
         company_id=workspace.id,
         name=name,
@@ -440,7 +461,7 @@ def update_agent(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    workspace = _workspace_for_request(request, db)
+    workspace = workspace_for_request(request, db)
     try:
         agent_uuid = uuid.UUID(agent_id)
     except ValueError:
@@ -470,7 +491,7 @@ def update_agent(
 
 
 def _agent_for_request(agent_id: str, request: Request, db: Session) -> Agent:
-    workspace = _workspace_for_request(request, db)
+    workspace = workspace_for_request(request, db)
     try:
         agent_uuid = uuid.UUID(agent_id)
     except ValueError as exc:
@@ -795,40 +816,13 @@ def chat_with_agent(
 
 @app.get("/whatsapp/config")
 def get_whatsapp_config(request: Request, db: Session = Depends(get_db)):
-    workspace = _workspace_for_request(request, db)
+    workspace = workspace_for_request(request, db)
     config = db.scalar(
-        select(WhatsAppConnection).where(WhatsAppConnection.company_id == workspace.id)
+        select(WhatsAppConnection).join(Agent).where(
+            WhatsAppConnection.company_id == workspace.id,
+            Agent.company_id == workspace.id,
+        )
     )
-
-    # Move the existing single-demo .env setup into encrypted storage on first visit.
-    if config is None:
-        env_agent_id = os.getenv("WHATSAPP_AGENT_ID", "")
-        env_phone_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
-        env_token = os.getenv("WHATSAPP_ACCESS_TOKEN", "")
-        env_app_secret = os.getenv("META_APP_SECRET", "")
-        env_verify_token = os.getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN", "")
-        try:
-            agent_uuid = uuid.UUID(env_agent_id)
-        except ValueError:
-            agent_uuid = None
-        agent = db.scalar(
-            select(Agent).where(
-                Agent.id == agent_uuid,
-                Agent.company_id == workspace.id,
-            )
-        ) if agent_uuid else None
-        if agent and env_phone_id and env_token and env_app_secret and env_verify_token:
-            config = WhatsAppConnection(
-                company_id=workspace.id,
-                agent_id=agent.id,
-                phone_number_id=env_phone_id,
-                encrypted_access_token=encrypt_secret(env_token),
-                encrypted_app_secret=encrypt_secret(env_app_secret),
-                encrypted_verify_token=encrypt_secret(env_verify_token),
-            )
-            db.add(config)
-            db.commit()
-            db.refresh(config)
 
     if config is None:
         return {"configured": False, "agent_id": "", "phone_number_id": ""}
@@ -849,7 +843,7 @@ def save_whatsapp_config(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    workspace = _workspace_for_request(request, db)
+    workspace = workspace_for_request(request, db)
     try:
         agent_uuid = uuid.UUID(body.agent_id)
     except ValueError as exc:
@@ -938,7 +932,9 @@ def _reply_to_whatsapp_message(connection_id: str, sender: str, message: str) ->
         if config is None:
             logger.error("WhatsApp reply skipped: saved connection was not found.")
             return
-        agent = db.scalar(select(Agent).where(Agent.id == config.agent_id))
+        agent = db.scalar(select(Agent).where(
+            Agent.id == config.agent_id, Agent.company_id == config.company_id,
+        ))
         if agent is None:
             logger.error("WhatsApp reply skipped: selected agent was not found.")
             return

@@ -1,0 +1,207 @@
+# Support Studio architecture
+
+[Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Product requirements](PROJECT_SPEC.md) · [Delivery plan](TASKS.md) · [Verification](TEST_PLAN.md)
+
+## 1. Current system at a5095be
+
+The following diagram describes source wiring. A line to a provider does not indicate that a live exchange was tested.
+
+```mermaid
+flowchart LR
+  UI["frontend/src/App.jsx"] --> API["app.py · FastAPI"]
+  API --> DB["data_connection/db.py and db_models.py"]
+  DB --> SQL[(PostgreSQL)]
+  API --> Drive["data_connection/google_drive.py"]
+  Drive --> Google["Google Drive and Picker"]
+  Meta["Meta Cloud API"] <--> API
+  API --> RAG["rag/services/rag_service.py"]
+  CLI["rag/main.py · global CLI"] --> RAG
+  RAG --> Ingest["rag/document_parsing and chunking.py"]
+  Ingest --> Reg[(SQLite registry)]
+  Ingest --> Vec[(Chroma)]
+  RAG --> Search["retriever.py · BM25 and dense"]
+  Search --> Vec
+  Search --> Emb["Qwen3 embedding server"]
+  RAG --> Generate["rag_pipeline.py and prompt_manager.py"]
+  Generate --> LLM["Qwen3 chat server"]
+```
+
+- The React application uses a single component tree, four state-selected views, credentialed fetch and local chat history. Vite and ESLint configs are under `frontend/`. The agent editor, runtime trace and widget do not yet exist.
+- `app.py` owns 19 operations, request schemas, signed-cookie workspace provisioning, provider configuration, synchronous indexing and webhook dispatch. `data_connection/db_models.py` creates tables on import. PostgreSQL holds seven modeled tables, including two older folder and document tables outside the active indexing path. No migration system exists.
+- Each Drive document has an agent-prefixed identifier. A single Chroma collection and per-agent BM25 caches support retrieval. There is also an unscoped CLI path. Startup scans local uploads, may remove missing entries and starts two fixed-port Windows executables. The tokenization path failed offline even though direct model output worked.
+- The current agent is instructions, tone and retrieval. The classifier is inactive. No API importer, tool executor, LangGraph supervisor, NVIDIA provider, durable queue or general workflow system exists. The historical audit describes observed failures in detail.
+
+## T01 implementation delta
+
+The preceding inventory describes the audited commit. T01 adds two FastAPI operations and retains the existing provider routes.
+
+- The Vite entry point calls `frontend/src/workspace.js` before mounting React. It serializes bootstrap across tabs when Web Locks are available. Only `POST /workspace/bootstrap` provisions a company and imports eligible legacy WhatsApp configuration. `studio/scope.py` reuses signed workspace cookies. Workspace reads fail closed without a valid binding. Independent cookie-less clients represent separate workspaces.
+- Management routes check loopback peer and host, reject common forwarding headers and require the local dashboard origin on writes. Only `/whatsapp/webhook` bypasses this guard. Preserve path restrictions at the proxy. This is local development isolation, with no login or production identity.
+- Alembic revision `0001_baseline` snapshots the original seven tables. Imports are DDL-free. Fresh setup and explicit adoption are separate paths. Adoption checks schema, binding conflicts and ownership, preserving the known nullable legacy fields. Existing unversioned installations can still run at this revision. No live database was adopted. See [README.md](README.md) for the procedure.
+- `GET /ready` checks both owned model processes, loopback health responses and access to the modeled columns. Partial startup runs cleanup. The endpoint does not assert embedding or provider readiness. Local upload reconciliation is unchanged. The test harness substitutes model startup and runs against isolated storage.
+
+## 2. Target modular monolith
+
+All components in the next diagram describe intended boundaries. Keep one FastAPI application, one React dashboard and one PostgreSQL database. A worker may run the same Python package with a separate command. No service mesh or external broker is required for the first version.
+
+```mermaid
+flowchart TB
+  Admin["Private dashboard and playground"] --> Control["FastAPI management routes"]
+  Site["Widget iframe"] --> Web["Deployment and conversation adapter"]
+  Meta["Meta webhook"] --> Inbox["Verify each binding and persist inbox"]
+  Control --> Catalog["API Hub, tool and agent catalog"]
+  Control --> Policy["Policy and approval service"]
+  Web --> Runtime["Workspace-scoped supervisor"]
+  Inbox --> Worker["Durable job consumer"]
+  Worker --> Runtime
+  Control --> Runtime
+  Runtime --> Model["Model adapter"]
+  Runtime --> Knowledge["Authorized retrieval"]
+  Runtime --> Policy
+  Policy --> Executor["Bounded HTTPX executor"]
+  Executor --> Targets["Registered upstream APIs"]
+  Runtime --> Results["Validated response and trace"]
+  Results --> Web
+  Results --> Worker
+  Results --> Control
+  Catalog --> PG[(PostgreSQL)]
+  Policy --> PG
+  Worker --> PG
+  Runtime --> PG
+  Results --> PG
+  Knowledge --> Index[(Chroma and BM25)]
+```
+
+### Files and ownership
+
+| Existing locations | Proposed additions and responsibilities |
+|---|---|
+| `app.py`, `data_connection/db.py`, `data_connection/db_models.py`, `studio/scope.py`, `alembic.ini`, `migrations/` | Register routers and lifecycle hooks in place. Add `studio/models.py` for the new catalog when required. |
+| `frontend/src/App.jsx`, `App.css`, `index.css` | Incrementally introduce `frontend/src/api.js`, `frontend/src/features/` for Hub, Studio, Knowledge, deployments and playground, and `frontend/src/ui/` for safe response views. Keep existing styling. |
+| No API Hub or tool service | `studio/api_hub/` owns parsers and normalized operations. `studio/tools/` owns schemas, transport and credentials. `studio/policy/` owns grants and approval transitions. |
+| Agent routes and chat in `app.py` | `studio/agents/` generates and versions profiles. `studio/runtime/` owns graph nodes, model adapters, shared state, run events and result validation. |
+| `rag/` and `data_connection/google_drive.py` | Adapt existing ingestion and retrievers behind `studio/knowledge.py`. Preserve supported parsers, chunking and rank fusion. Keep the global CLI out of request paths. |
+| WhatsApp routes and sends in `app.py` | `studio/channels/` owns website, Meta and conversation adapters. `studio/jobs.py` handles durable dispatch. `frontend/public/widget.js` is a small loader for a proposed `frontend/src/widget/` iframe app. |
+| README, requirements and `tests/` | Proposed `frontend/tests/`, `Dockerfile`, `compose.yaml` and `docs/runbook.md`. Install only task-required packages. |
+
+## 3. Data and tenancy
+
+Use existing `companies.id` as workspace identity. Do not add a competing tenant hierarchy. This diagram combines existing names with **proposed** entities. Existing entities are `companies`, `agents`, `drive_connections`, `connected_folders`, `documents`, `agent_drive_sources` and `whatsapp_connections`.
+
+```mermaid
+erDiagram
+  companies ||--o{ agents : owns
+  companies ||--o{ drive_connections : owns
+  drive_connections ||--o{ connected_folders : includes
+  connected_folders ||--o{ documents : groups
+  companies ||--o{ documents : owns
+  agents ||--o{ agent_drive_sources : selects
+  companies ||--o| whatsapp_connections : configures
+  agents ||--o{ whatsapp_connections : legacy_binding
+  companies ||--o{ api_connections : owns
+  api_connections ||--o{ tools : defines
+  agents ||--o{ agent_tools : receives
+  tools ||--o{ agent_tools : grants
+  companies ||--o{ deployments : operates
+  deployments ||--o{ deployment_agents : permits
+  agents ||--o{ deployment_agents : participates
+  deployments ||--o{ conversations : scopes
+  conversations ||--o{ messages : contains
+  conversations ||--o{ runs : starts
+  runs ||--o{ run_steps : records
+  runs ||--o{ approvals : requests
+  deployments ||--o{ inbox_events : receives
+  inbox_events ||--o{ jobs : schedules
+```
+
+**Proposed invariants**
+
+- Require workspace ownership on every new business row. Use composite workspace/parent foreign keys, unique constraints and scoped repository queries. Enforce unique provider account and phone routing, one tool identity per connection/operation, and unique provider message IDs per bound account. Never silently choose a row when several match.
+- Store approved origin, encrypted credential reference and normalized specification revision in the connection. Tools contain method, path template, input/output schema, enabled state, sensitivity and revision. Agent revisions record capabilities and grants. Deployments constrain channel, allowed agents, origins, theme and status. Private playground runs use a private deployment context.
+- Keep existing agent sources initially. Add explicit authorizing connection, workspace and active index version. Normalize membership when a file belongs to multiple roots. Reusable knowledge bases and many-to-many agent grants can follow. A changed account or revoked document invalidates access before cleanup.
+- Transactions write inbox events and jobs together. Persist claim status, attempt count, next eligible time, expiry and sanitized error category. Record a unique intent for each write. Do not assume a remote service completed an operation after a timeout.
+- Baseline a disposable copy of the seven-table schema. Inventory the three extra nullable columns on the current agents table. Check duplicates and foreign ownership before adding constraints. Review generated Alembic SQL and backfills. An existing database may be stamped only after verified schema equivalence and authorization. Keep old columns and data. Prove fresh setup, upgrade and application rollback on disposable storage.
+
+### Identity and permissions
+
+Platform login is deferred. Restrict management and approvals to a private, operator-controlled interface. Establish one signed workspace session before issuing dashboard reads. Do not create companies on ordinary GET requests. Secure cookie flags, origin and CSRF checks protect state changes. Cookie possession cannot prove reviewer identity. If the private surface cannot be isolated, disable approval execution.
+
+A website deployment reference is public. Resolve it server-side and issue an opaque, expiring, deployment-bound conversation handle. Exact origin checks reduce embedding abuse but cannot authenticate a visitor. WhatsApp maps a verified account and phone to a deployment, then scopes conversation by channel and sender. Neither channel can set its own workspace, grants, agent list or credential reference. Anonymous channels receive public-safe capabilities only.
+
+Future production adds users, memberships, named roles, revocation, signed end-user context and database row-level policies. Keep all current checks when identity is introduced.
+
+## 4. Import, generation and execution
+
+1. **Acquire and normalize.** Start with bounded uploaded JSON or safe YAML. Reject duplicate identifiers, unsupported versions, excessive nesting, alias expansion, unresolved or cyclic references and remote references. For later URL import, use the same restricted transport as execution without inherited API credentials. Map Swagger 2 and manual entries into the same operation representation.
+2. **Compile tools.** Derive a stable operation key from connection, method and normalized path. Resolve parameter location, requiredness, scalar constraints, body media type and response schema. Compile a strict Pydantic-compatible input schema. Reject unknown fields and unsupported semantics. Report partial imports explicitly. Default to disabled. Operator edits pass the same validation and advance the revision.
+3. **Specify authority.** A private operator selects an independently approved destination and credential scope. Imported server declarations and model text cannot expand either. Only backend policy may enable a reviewed operation. Preview tests use the same executor and authorization gates.
+4. **Generate agents.** Group reviewed operations by tags with deterministic path-based fallback. Produce editable responsibilities and requested tool references. An optional model may propose names and instructions. Validate all references against the workspace and require review before publishing. Do not derive authority from generated text.
+5. **Discover relationships.** Match producer response fields to required consumer inputs by explicit links, object identity, field name and compatible type. Store field paths, evidence and confidence. Suggest ambiguous mappings for review. Only validated, approved mappings may pass values. Limit inferred workflows to acyclic bounded paths. P0 uses explicit mappings, P1 suggests them and P2 expands workflow inference.
+
+### Transport and secret boundary
+
+The executor accepts a scoped tool revision and typed arguments. It constructs requests from approved templates. Never accept a raw model URL, arbitrary headers or executable code. Enforce HTTPS, exact approved host and port, canonical paths, encoded parameters and a narrow method set. Reject userinfo, unsafe schemes, unapproved ports and address classes including private, loopback, link-local, reserved and metadata destinations. Check all resolved addresses and bind the connection to validated resolution with correct TLS hostname verification, or use an enforcing egress proxy. A preliminary DNS check alone is insufficient. Disable automatic redirects and inherited proxies. Apply the same controls to imports.
+
+Use an isolated test transport for local fixtures. Do not weaken production egress policy to reach a demo application. Resolve approved credentials just before sending. Store encrypted secrets with key versions or provider references. Keep keys outside the database and browser. Prefer a managed secret store when available. Never pass raw credentials to the model, widget or logs.
+
+Limit connect, read and total time, response bytes and content types. Validate and project result fields before adding them to shared state. Retry safe reads only with a bounded backoff and deadline. For uncertain writes, stop and reconcile. Persist safe status, elapsed time and correlation IDs.
+
+## 5. Dynamic supervisor and approvals
+
+```mermaid
+flowchart LR
+  Start["Resolve scope and published capabilities"] --> Plan["Select specialist and propose step"]
+  Plan --> Check{"Valid and permitted?"}
+  Check -->|No| Deny["Explain denial or request missing input"]
+  Check -->|Read| Run["Execute scoped tool or retrieval"]
+  Check -->|Sensitive| Hold["Persist pending approval"]
+  Hold -->|Approved once| Recheck["Revalidate exact action and current policy"]
+  Hold -->|Denied or expired| Stop["Close without execution"]
+  Recheck -->|Allowed| Run
+  Recheck -->|Changed| Stop
+  Run --> Result["Validate and record actual result"]
+  Result -->|More work within budget| Plan
+  Result -->|Done or limit reached| Reply["Safe response and trace"]
+```
+
+Use a small LangGraph state graph if compatibility is proven in T01. Load the published workspace and deployment intersection at run time. The playground may explicitly select a private draft for testing. The model proposes structured choices from this catalog. A deterministic validator resolves every ID and dependency. A typed two-step coordinator is a fallback decision if LangGraph blocks delivery. Record that deviation before implementation.
+
+Shared state contains workspace, deployment, conversation, run and request IDs, allowed agent revisions, active agent, validated inputs, projected outputs, source references, remaining steps, time budget, approval ID and safe errors. Persist necessary checkpoints in PostgreSQL. No hidden reasoning or raw secrets. Independent reads may run concurrently only with separate policy checks, bounded fan-out, no dependency edges and deterministic result merging. Serialize writes.
+
+An approval contains scope, run, tool revision, canonical argument digest, intended effect, expiry and state. Only a private operator can transition pending to denied or approved. Consume approval atomically once after rechecking policy, version, arguments and expiry. Record executed, failed or unknown separately. Cancellation, changed inputs or revoked permission require a fresh decision. The pilot permits only a reversible action on disposable demo data. A chat button alone cannot authorize it.
+
+## 6. Knowledge and channels
+
+**Knowledge.** Use the existing Drive OAuth consent and encrypted refresh flow with configurable HTTPS callbacks, short-lived state and connection-specific source membership. Validate local Qwen tokenization before indexing. Index a new version in staging, ensure unique chunk IDs and nonempty content, then publish it. Exclude unavailable sources immediately. Filter both lexical and dense candidates by workspace, assigned agent and active version. Recheck authorization before assembling context. Do not fall back to global retrieval. Provide citations and abstain when evidence is missing. PostgreSQL owns authorization and versions. Chroma and BM25 are rebuildable. Reconcile the existing SQLite registry during transition.
+
+**Website.** The deployment snippet loads a fixed script that mounts an isolated iframe with theme values from a validated allowlist. Validate message origin, source window and schema. Keep transcript access bound to the current session. Restrict framing to approved sites. Enforce request quotas and text fallback. Dashboard management cookies and upstream credentials stay outside the widget.
+
+**WhatsApp.** Verify the challenge against the correct subscription binding. For POST, bound the raw body, verify the provider signature and authorize each phone/account association before dispatch. Reject or isolate mixed unauthorized entries. Commit unique inbound IDs and jobs before acknowledgment. A worker loads the scoped deployment, invokes the same supervisor and records delivery status. Future lists and buttons resolve to opaque, expiring action references. Quarantine ambiguous send outcomes. Reuse current Cloud API transport where safe.
+
+**Generative UI.** The server validates a versioned discriminated union of text, card, table, form and confirmation data. P0 supports text and private review, P1 cards and tables, P2 forms and visitor confirmations. Reject extra fields and unsupported actions. Bound list sizes, field types and links. React maps known types to fixed components and escapes strings. Action IDs reference server-side state. An invalid payload falls back to safe text. Never evaluate scripts, HTML, styles or model-selected component imports.
+
+## 7. Operations and deployment
+
+```mermaid
+flowchart TB
+  Public["Approved public HTTPS paths"] --> Proxy["TLS reverse proxy"]
+  Operator["Private operator access"] --> Admin["Dashboard and management routes"]
+  subgraph Host["Proposed authorized EC2 host with Docker"]
+    Proxy --> API["FastAPI and static widget"]
+    Admin --> API
+    API --> DB[(PostgreSQL)]
+    Jobs["Worker from same application image"] --> DB
+    API --> Index[(Persistent index storage)]
+    API --> Models["Private model endpoints"]
+    Jobs --> Models
+  end
+  API -.-> Logs["Optional CloudWatch"]
+  Jobs -.-> Secrets["Optional Secrets Manager"]
+  Jobs -.-> S3["Optional S3 for retained objects"]
+```
+
+**Proposed only.** Start with an approved host and a single index writer. Avoid multiple uncoordinated Chroma writers or per-worker model startup. Existing Windows executables cannot run unchanged inside a Linux container. T01 must establish reachable model services or a compatible runtime. Keep PostgreSQL, inference endpoints, management and diagnostics private. Publish only required widget and webhook routes. Use persistent volumes and a verified restore procedure. Do not provision resources without explicit permission.
+
+Separate liveness from database, schema, tokenizer, model and worker readiness. Unavailable knowledge must not masquerade as an empty answer. Expose sanitized error categories for validation, policy, provider, timeout, unavailable dependency and uncertain completion. Correlate run and step events with timestamps, status and duration. Redact content by default. Derive usage counts from persisted events. Check queue age, failures and readiness before a demo.
+
+**Trade-offs.** The monolith favors delivery speed. PostgreSQL-backed jobs avoid new infrastructure. An isolated dashboard preserves a usable demo while login is deferred, but cannot provide accountable production administration. Local inference preserves the existing path at the cost of runtime packaging. A Nemotron adapter remains optional until provider access, data handling and compatibility are verified. Preserve a working read-only flow before investing in automation.
