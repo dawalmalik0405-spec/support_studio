@@ -29,6 +29,7 @@ def describe(tool, doc, op, credential):
     reason = ""
     header = ""
     eligible = False
+    can_detect = False
     try:
         header, output = check_contract(doc, op, tool, allow_missing=True)
         eligible = True
@@ -37,16 +38,18 @@ def describe(tool, doc, op, credential):
                 raise HTTPException(403, "Operation not allowed for local testing.")
         else:
             destination(tool.approved_base)
-        if output is None:
-            reason = "Define the JSON response schema in Edit before testing."
         if header and not credential:
             reason = "Save a credential first."
+        elif output is None:
+            can_detect = True
+            reason = "Detect the response or define its schema in Edit before testing."
     except HTTPException as exc:
         reason = exc.detail
     return dict(id=tool.id, operation_id=tool.operation_id, revision=tool.revision, name=tool.name,
                 description=tool.description, enabled=tool.enabled, blocked=reason,
                 destination=tool.approved_base, header=header, credential_saved=bool(credential),
-                eligible=eligible, scheme=next(iter(op["security"][0]), None) if header and op["security"] else None,
+                eligible=eligible, can_detect=can_detect,
+                scheme=next(iter(op["security"][0]), None) if header and op["security"] else None,
                 local_base=local.available(op) if eligible else None, local_only=local.matches(tool.approved_base),
                 needs_schema=eligible and missing_output(op), response_schema=tool.response_schema,
                 declared_header=check_contract(doc, op, allow_missing=True)[0] if eligible else "")

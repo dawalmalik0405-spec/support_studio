@@ -18,6 +18,7 @@ from studio.models import ApiConnection, Tool, ToolCredential
 from studio.policy.reads import check_contract, destination, project, request_path
 from studio.policy import local
 from . import transport
+from .detection import suggest
 from .service import change, connect_catalog, describe, owned
 
 router = APIRouter(prefix="/tools")
@@ -125,9 +126,21 @@ def remove(tool_id: UUID, company: UUID = Depends(workspace), request: Revision 
 @router.post("/{tool_id}/test")
 def trial(tool_id: UUID, company: UUID = Depends(workspace), request: Trial = Depends(body(Trial)),
           db: Session = Depends(storage)):
+    return dashboard_get(db, company, tool_id, request, detect=False)
+
+
+@router.post("/{tool_id}/detect")
+def detect_response(tool_id: UUID, company: UUID = Depends(workspace), request: Trial = Depends(body(Trial)),
+                    db: Session = Depends(storage)):
+    return dashboard_get(db, company, tool_id, request, detect=True)
+
+
+def dashboard_get(db, company, tool_id, request, *, detect):
     tool, doc, op, credential = owned(db, company, tool_id, request.revision)
     # Private dashboard diagnostics only. Never use this route for agent dispatch.
-    header, schema = check_contract(doc, op, tool)
+    header, schema = check_contract(doc, op, tool, allow_missing=detect)
+    if detect and schema is not None:
+        raise HTTPException(409, "This tool already has a response schema.")
     if local.matches(tool.approved_base):
         if not local.available(op) or header:
             raise HTTPException(403, "Local testing is unavailable for this operation.")
@@ -148,15 +161,18 @@ def trial(tool_id: UUID, company: UUID = Depends(workspace), request: Trial = De
     try:
         raw = from_thread.run(transport.fetch, host, path, header, secret)
         try:
-            output = project(decode(raw, "application/json"), schema)
+            sample = decode(raw, "application/json")
+            output = suggest(sample) if detect else project(sample, schema)
             serialized = json.dumps(output, ensure_ascii=False, allow_nan=False)
             if len(serialized.encode()) > 32768 or (secret and json.dumps(secret)[1:-1] in serialized):
                 raise ValueError
         except (ValueError, RecursionError, OverflowError):
+            if detect:
+                raise HTTPException(502, "Could not infer a safe schema. Try a representative response or use Edit.") from None
             raise HTTPException(502, "Response failed output validation.") from None
     except HTTPException as exc:
         logger.info("Tool test %s status=%d elapsed_ms=%d", trace_id, exc.status_code, (monotonic() - started) * 1000)
         raise
     elapsed = int((monotonic() - started) * 1000)
     logger.info("Tool test %s status=200 elapsed_ms=%d", trace_id, elapsed)
-    return {"result": output, "elapsed_ms": elapsed, "trace_id": trace_id}
+    return {("suggestion" if detect else "result"): output, "elapsed_ms": elapsed, "trace_id": trace_id}

@@ -8,6 +8,8 @@ This plan separates implemented checks from future release gates. See [PROGRESS.
 
 ## Environments and evidence
 
+**Response detection** — Verify the local and authenticated HTTPS GET paths, stale and foreign tool denials, missing credentials, invalid arguments and write denial, bounded inference, malformed data, omitted sensitive fields, no changes before confirmation and projected output after saving. Chrome cancels the first suggestion, detects again, confirms and tests.
+
 **Connection options** — Exercise 3.1 nullable types and multipart metadata in JSON and YAML. Test missing schemas, malformed edits and projection, API key rotation and header denial, live fixture GET requests, normal-mode loopback denial, exact development registration and disabled agent access. Chrome verifies local selection, schema editing and one-click testing with a mocked transport.
 
 **Saved API deletion** — Chrome cancels and then confirms deletion and checks the empty catalog. The integration test covers absent sessions, foreign workspaces, invalid origins, credential and hidden-tool removal, retaining another revision and reimporting with new disabled tools.

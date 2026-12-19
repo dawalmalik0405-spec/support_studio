@@ -187,15 +187,15 @@ new MutationObserver(() => {
     stage++; find('Use local test backend').click();
   } else if (stage === 4 && document.querySelector('.api-connection input').value.includes('8001')) {
     stage++; find('Connect API').click();
-  } else if (stage === 5 && find('Change connection')) {
-    stage++; find('Edit').click();
-  } else if (stage === 6 && textarea) {
-    stage++;
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(textarea,
-      JSON.stringify({type:'object',properties:{status:{type:'string'}},required:['status']}));
-    textarea.dispatchEvent(new Event('input',{bubbles:true}));
-    queueMicrotask(() => find('Save tool').click());
-  } else if (stage === 7 && find('Test connection')) {
+  } else if (stage === 5 && find('Detect response')) {
+    stage++; find('Detect response').click();
+  } else if (stage === 6 && textarea && find('Cancel')) {
+    stage++; find('Cancel').click();
+  } else if (stage === 7 && find('Detect response') && !find('Test')) {
+    stage++; find('Detect response').click();
+  } else if (stage === 8 && textarea && find('Confirm schema') && JSON.parse(textarea.value).properties.status.type === 'string') {
+    stage++; find('Confirm schema').click();
+  } else if (stage === 9 && find('Test connection')) {
     stage++; find('Test connection').click();
   }
 }).observe(document, {childList:true,subtree:true,attributes:true});

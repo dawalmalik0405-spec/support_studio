@@ -171,15 +171,18 @@ function ToolRow({ tool, op, update }) {
     setClear(false);
   }
 
-  async function run(method, fields = {}) {
+  async function run(method, fields = {}, action = "test") {
     setBusy(true);
     setError("");
     setResult(null);
     try {
       const testing = method === "POST";
-      const response = await call(tool.id + (testing ? "/test" : ""), method,
+      const response = await call(tool.id + (testing ? "/" + action : ""), method,
         { revision: tool.revision, ...fields });
-      if (testing) setResult(response);
+      if (testing && action === "detect") {
+        setResponseSchema(JSON.stringify(response.suggestion, null, 2));
+        setMode("review");
+      } else if (testing) setResult(response);
       else update(response.deleted ? null : response);
     } catch (err) {
       setError(err.message);
@@ -198,7 +201,7 @@ function ToolRow({ tool, op, update }) {
       values[key] = p.schema.type === "boolean" ? raw === "true" :
         p.schema.type === "string" ? raw : Number(raw);
     }
-    run("POST", { arguments: values });
+    run("POST", { arguments: values }, mode);
   }
 
   return <section className="tool-row">
@@ -216,10 +219,14 @@ function ToolRow({ tool, op, update }) {
     {tool.description && <p>{tool.description}</p>}
     {tool.blocked && <p className="tool-note">{tool.blocked}</p>}
     {tool.local_only && <p>Local test only · Agent switch locked</p>}
-    {tool.needs_schema && !tool.response_schema && <p className="tool-note">Missing response schema · Choose Edit to define it.</p>}
+    {tool.can_detect && !mode && <p>Detection sends one GET to <code>{tool.destination}{op.path}</code></p>}
     <div className="tool-actions">
       <button disabled={busy} onClick={() => show("edit")}>Edit</button>
       <button disabled={busy || !!tool.blocked} onClick={() => show("test")}>Test</button>
+      {tool.can_detect && mode !== "review" && <button disabled={busy} onClick={() => {
+        show("detect");
+        if (!op.parameters.length) run("POST", { arguments: {} }, "detect");
+      }}>{busy && mode === "detect" ? "Detecting…" : "Detect response"}</button>}
       <button disabled={busy} className="remove-tool" onClick={() => show("delete")}>Delete</button>
     </div>
     {mode === "edit" && <form onSubmit={event => {
@@ -248,7 +255,19 @@ function ToolRow({ tool, op, update }) {
       <p>Saving edits turns the tool off for review.</p>
       <button disabled={busy}>Save tool</button>
     </form>}
-    {mode === "test" && <form onSubmit={test}>
+    {mode === "review" && <form onSubmit={event => {
+      event.preventDefault();
+      run("PATCH", { response_schema: responseSchema });
+    }}>
+      <strong>Review suggested response schema</strong>
+      <p>Based on one sample. Check the fields and required list. Remove any private fields before saving. Saving keeps the agent switch off.</p>
+      <label>Suggested JSON schema
+        <textarea rows={12} required maxLength={10000} value={responseSchema}
+          onChange={e => setResponseSchema(e.target.value)} />
+      </label>
+      <button disabled={busy || !responseSchema.trim()}>Confirm schema</button>
+    </form>}
+    {(mode === "test" || (mode === "detect" && op.parameters.length > 0)) && <form onSubmit={test}>
       <p>Send a GET request to {tool.destination}{op.path}</p>
       {op.parameters.map(p => {
         const key = p.in + "." + p.name;
@@ -262,7 +281,7 @@ function ToolRow({ tool, op, update }) {
               step={p.schema.type === "integer" ? "1" : "any"} />}
         </label>;
       })}
-      <button disabled={busy}>Run test</button>
+      <button disabled={busy}>{mode === "detect" ? "Send GET and detect" : "Run test"}</button>
       {result && <><p>Validated response · {result.elapsed_ms} ms</p><pre>{JSON.stringify(result.result, null, 2)}</pre></>}
     </form>}
     {mode === "delete" && <div>

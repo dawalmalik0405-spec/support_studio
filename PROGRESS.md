@@ -2,7 +2,7 @@
 
 **Baseline recorded 19 December 2026 · branch main · application revision a5095be**
 
-**Status** — T03 connection options verified. The local database is at 0005. Normal startup blocks local destinations. Development mode permits explicit dashboard GET tests. The operator application remains stopped.
+**Status** — T03 response detection verified. The local database is at 0005. Normal startup blocks local destinations. Development mode permits explicit dashboard GET tests. The already-running backend needs a restart to pick up the detection route.
 
 [Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
 
@@ -17,7 +17,13 @@
 | Conditional P1 | T10 dependency suggestions and T11 cards/tables only after P0 is stable. |
 | Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
 
-**Planning budget** — About 24 hours remain under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 16.25 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+**Planning budget** — About 23 hours remain under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 16.25 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+
+## Response detection · 20 December 2026
+
+- About 4 minutes active and elapsed. Updated Tools JSX, tool service and routes, added `studio/tools/detection.py` and extended dashboard and tool tests and documentation. No migration or restart.
+- All 65 tests passed on disposable PostgreSQL with Chrome and local HTTP and HTTPS fixtures. Browser transport was mocked. Frontend lint passed. Existing Google SDK Python support warning remains.
+- Independently ran detection and retesting against the operator’s actual local health endpoint using the downloaded specification in memory. Confirmed the status string contract only in that disposable copy. No operator settings changed. Review field names and requiredness before saving. T04 remains pending.
 
 ## Connection options · 20 December 2026
 

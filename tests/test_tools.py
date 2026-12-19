@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from studio.policy.reads import destination, public_address
 from studio.policy import local
 from studio.tools import transport
+from studio.tools.detection import suggest
 from studio.tools.service import bind
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -50,7 +51,7 @@ def test_local_test_mode(client, monkeypatch):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(b'{"status":"ok","hidden":"ignored"}')
+            self.wfile.write(b'{"status":"ok","access_token":"ignored"}')
 
     hits = []
     monkeypatch.setattr(local, "_base", None)
@@ -73,17 +74,25 @@ def test_local_test_mode(client, monkeypatch):
             assert invoke(client, connected, {}).status_code == 403
             for bad in ("{}", "not JSON", '{"type":"string","type":"number"}', '{"$ref":"https://example.invalid"}'):
                 assert patch(client, connected, response_schema=bad).status_code == 422
-            definition = {"type": "object", "required": ["status"], "properties": {"status": {"type": "string"}}}
+            assert hits == []
+            detected = detect(client, connected)
+            assert detected.status_code == 200 and "ignored" not in detected.text and "access_token" not in detected.text
+            definition = detected.json()["suggestion"]
+            assert definition == {"type": "object", "required": ["status"], "properties": {"status": {"type": "string"}}}
+            assert read(client, catalog) == connected
+            assert invoke(client, connected, {}).status_code == 403
             tool = patch(client, connected, response_schema=json.dumps(definition)).json()
+            assert not tool["enabled"] and not tool["can_detect"]
+            assert detect(client, connected).status_code == detect(client, tool).status_code == 409
             assert patch(client, tool, enabled=True).status_code == 403
             assert invoke(client, private, {}).status_code == 403
-            assert hits == []
+            assert len(hits) == 1
             assert invoke(client, tool, {}).json()["result"] == {"status": "ok"}
             local.configure(server.server_port, ["/another"])
             assert invoke(client, tool, {}).status_code == 403
             monkeypatch.setattr(local, "_base", None)
             assert invoke(client, tool, {}).status_code == 403
-            assert hits == [("/api/health", None, None)]
+            assert hits == [("/api/health", None, None)] * 2
         finally:
             server.shutdown()
 
@@ -196,6 +205,59 @@ def enable(client, sessions, filename, host):
 
 def invoke(client, row, args):
     return client.post(url(row) + "/test", json={"revision": row["revision"], "arguments": args})
+
+
+def detect(client, row, **args):
+    return client.post(url(row) + "/detect", json={"revision": row["revision"], "arguments": args})
+
+
+def test_detection_scoped_authenticated_get(client, client_factory, applications):
+    client.post("/workspace/bootstrap")
+    doc = json.loads((EXAMPLES / "library.json").read_bytes())
+    doc["paths"]["/books/{id}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"] = {}
+    catalog = "/tools/catalog/" + client.post("/api-hub/imports", json=doc).json()["id"]
+    row = read(client, catalog)
+    args = {"path.id": 12, "query.language": "en"}
+    assert detect(client, row, **args).status_code == 403
+    other = client_factory()
+    other.post("/workspace/bootstrap")
+    assert detect(other, row, **args).status_code == 404
+    payload = {"base": "https://library.invalid", "revisions": {row["id"]: 1}}
+    assert client.put(catalog + "/connection", json=payload).status_code == 200
+    row = read(client, catalog)
+    assert detect(client, row, **args).status_code == 403
+    secret = secrets.token_hex()
+    row = patch(client, row, credential=secret).json()
+    assert row["can_detect"]
+    assert detect(client, row).status_code == 422
+    assert detect(client, row, **args, url="https://other.invalid").status_code == 422
+    write = next(t for t in client.get(catalog).json() if t["operation_id"] == "editBook")
+    assert detect(client, write, **args).status_code == 403
+    server = applications["library.invalid"]
+    assert server.hits == []
+    server.header, server.expected = "Authorization", "Bearer " + secret
+    server.body = json.dumps({"title": "private text", "apiKey": secret}).encode()
+    response = detect(client, row, **args)
+    assert response.status_code == 200 and "private text" not in response.text and secret not in response.text
+    assert response.json()["suggestion"]["properties"] == {"title": {"type": "string"}}
+    assert server.hits == [("/books/12?language=en", True)]
+    for sample in (b"[]", b"invalid JSON", b'[1,"text"]', b'{"password":"hidden"}', b"null",
+                   b'{"x":1,"x":2}', b'{"x":NaN}', b"[" * 15 + b"1" + b"]" * 15):
+        server.body = sample
+        assert detect(client, row, **args).status_code == 502
+    assert read(client, catalog) == row
+
+
+def test_nested_suggestion():
+    sample = {"items": [{"id": 1, "rating": 2, "label": None}, {"id": 2, "rating": 1.5,
+               "label": "private", "optional": True, "secret": "hidden"}]}
+    item = suggest(sample)["properties"]["items"]["items"]
+    assert item["required"] == ["id", "label", "rating"]
+    assert item["properties"] == {"id": {"type": "integer"}, "rating": {"type": "number"},
+                                  "label": {"type": "string", "nullable": True}, "optional": {"type": "boolean"}}
+    for invalid in (list(range(101)), {f"k{i}": i for i in range(65)}, {"missing": None}):
+        with pytest.raises(ValueError):
+            suggest(invalid)
 
 
 def test_delete_saved_revision(client, client_factory, sessions):

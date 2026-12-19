@@ -154,6 +154,10 @@ Private dashboard tests use signed workspace, local origin, destination, credent
 
 Execution permits reviewed GET operations with scalar path and query parameters and a declared JSON 200 response. The transport uses asyncio TLS and h11 with validated numeric addresses, the original hostname for certificate verification, port 443, an eight-second deadline and zero retries. No redirects, environment proxies or compressed results. Limits include 16 KiB input, 64 KiB upstream body, 32 KiB projected JSON and 100 items per array. Unsupported contracts stay locked. Only anonymous, bearer and restricted X-prefixed key or token headers are supported. Tests emit correlation IDs and timing without payloads. Deployment egress restrictions, durable run traces and agent grants remain downstream.
 
+### Dashboard response detection
+
+`POST /tools/{tool_id}/detect` accepts the same revision and arguments as the test route. It allows only a missing JSON 200 schema and shares scoped ownership, GET eligibility, argument validation, destination restrictions, credential handling and bounded transport with testing. The inference service builds a bounded suggestion from one sample. It excludes common secret field names and null-only object fields, marks properties present throughout an observed group as required and rejects ambiguous types. The response contains schema metadata only. Review remains necessary because field names can be sensitive and a sample cannot prove which fields the upstream requires. Confirmation uses the existing revision-checked PATCH, leaving the switch off. Detection alone writes nothing.
+
 ### Downstream design
 
 Revision 0005 adds nullable tool fields for restricted API key headers and reviewed response schemas. The connection request accepts public or API key mode. Existing declared bearer and multi-scheme connections retain their per-scheme fields. Header or destination changes prevent credential reuse. Missing JSON 200 schemas can be supplied via the revision-checked tool edit. The immutable source remains intact. Connection tests invoke the selected GET through the same test route and output validation.
