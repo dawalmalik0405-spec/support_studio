@@ -120,7 +120,7 @@ export default function ApiHub() {
       <div>
         <div className="eyebrow">INTEGRATIONS</div>
         <h1>API Hub</h1>
-        <p>Review an OpenAPI 3.0 specification before saving it. Imports never contact servers or enable tools.</p>
+        <p>Review an OpenAPI 3.0 or 3.1 specification before saving it. Imports never contact servers or enable tools.</p>
       </div>
     </header>
     <div className="hub-grid">

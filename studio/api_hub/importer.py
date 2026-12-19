@@ -1,4 +1,4 @@
-"""Normalize the supported OpenAPI 3.0 subset into inert, workspace-local metadata."""
+"""Normalize supported OpenAPI 3.0 and 3.1 operations into inert metadata."""
 import re
 from urllib.parse import urlsplit
 
@@ -40,6 +40,21 @@ def flag(obj, field, path):
 
 
 def schema(obj, path):
+    mapping(obj, path)
+    if "anyOf" in obj:
+        mapping(obj, path, "anyOf description title default example")
+        choices = sequence(obj["anyOf"], path + ".anyOf")
+        check(2 <= len(choices) <= 8, path, "unsupported union")
+        if len(choices) == 2 and {"type": "null"} in choices:
+            other = choices[1] if choices[0] == {"type": "null"} else choices[0]
+            return {**schema(other, path + ".anyOf"), "nullable": True}
+        return {"anyOf": [schema(choice, f"{path}.anyOf[{i}]") for i, choice in enumerate(choices)]}
+    if isinstance(obj.get("type"), list):
+        kinds = obj["type"]
+        check(len(kinds) == 2 and "null" in kinds, path, "expected a nullable type pair")
+        obj = {**obj, "type": next((t for t in kinds if t != "null"), None), "nullable": True}
+    if set(obj) <= {"title", "description", "example", "default"}:
+        return {}
     fields = ("type properties required items enum format nullable additionalProperties readOnly writeOnly "
               "minimum maximum minLength maxLength minItems maxItems pattern uniqueItems")
     mapping(obj, path, fields + " description example default title")
@@ -80,11 +95,12 @@ def schema(obj, path):
     return result
 
 
-def content(obj, path):
+def content(obj, path, *, response=False):
     media = mapping(obj, path)
     check(set(media) == {"application/json"}, path, "only application/json is supported")
     entry = mapping(media["application/json"], path + ".application/json", "schema example examples")
-    return {"application/json": {"schema": schema(entry.get("schema"), path + ".application/json.schema")}}
+    return {"application/json": {"schema": schema(entry.get("schema", {} if response else None),
+                                                 path + ".application/json.schema")}}
 
 
 def parameters(values, path):
@@ -150,7 +166,7 @@ def responses(values, path):
         check(re.fullmatch(r"default|[1-5](?:[0-9]{2}|XX)", code), p, "invalid response code")
         mapping(obj, p, "description content")
         check(isinstance(obj.get("description"), str), p + ".description", "expected response description")
-        result[code] = {"content": content(obj["content"], p + ".content") if "content" in obj else {}}
+        result[code] = {"content": content(obj["content"], p + ".content", response=True) if "content" in obj else {}}
     check(result, path, "expected at least one response")
     return result
 
@@ -158,7 +174,7 @@ def responses(values, path):
 def normalize(raw: bytes, media: str) -> dict:
     doc = mapping(read_document(raw, media), "$")
     version = doc.get("openapi")
-    check(isinstance(version, str) and re.fullmatch(r"3\.0\.[0-9]+", version), "$.openapi", "expected OpenAPI 3.0.x")
+    check(isinstance(version, str) and re.fullmatch(r"3\.[01]\.[0-9]+", version), "$.openapi", "expected OpenAPI 3.0.x or 3.1.x")
     mapping(doc, "$", "openapi info servers components paths security tags externalDocs")
     info = mapping(doc.get("info"), "$.info")
     components = mapping(doc.get("components", {}), "$.components",
@@ -195,7 +211,12 @@ def normalize(raw: bytes, media: str) -> dict:
             if "requestBody" in op:
                 b = p + ".requestBody"
                 request = mapping(op["requestBody"], b, "description required content")
-                body = {"required": flag(request, "required", b), "content": content(request.get("content"), b + ".content")}
+                media = mapping(request.get("content"), b + ".content")
+                if method != "get" and set(media) == {"multipart/form-data"}:
+                    body = {"required": flag(request, "required", b),
+                            "content": {"multipart/form-data": {"unsupported": "Upload execution is disabled."}}}
+                else:
+                    body = {"required": flag(request, "required", b), "content": content(media, b + ".content")}
             operations.append({
                 "operationId": identity, "method": method.upper(), "path": route,
                 "parameters": [params[k] for k in sorted(params)], "requestBody": body,

@@ -17,6 +17,7 @@ from data_connection.db_models import Company
 from studio.models import Tool
 from unittest.mock import AsyncMock
 from studio.tools import transport
+from studio.policy import local
 
 
 @pytest.mark.skipif(not os.getenv("STUDIO_TEST_CHROME"), reason="Set STUDIO_TEST_CHROME to run the browser smoke test")
@@ -149,7 +150,7 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                 time.sleep(0.05)
             assert server.started
             profile = tmp_path / "browser"
-            for run in range(4):
+            for run in range(5):
                 if run == 1:
                     page.write_text(page.read_text(encoding="utf-8").replace(
                         "</body>", '<script src="/assets/check.js"></script></body>'), encoding="utf-8")
@@ -158,6 +159,47 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                     script.write_text("sessionStorage.setItem('uploaded','1');\n" + script.read_text(), encoding="utf-8")
                 if run == 3:
                     script.write_text("sessionStorage.setItem('removeRevision','1');\n" + script.read_text(), encoding="utf-8")
+                if run == 4:
+                    monkeypatch.setattr(local, "_base", None)
+                    monkeypatch.setattr(local, "_paths", frozenset())
+                    local.configure(8001, ["/api/health"])
+                    fetch.return_value = b'{"status":"ok"}'
+                    script.write_text("""
+let stage = 0;
+const doc = {openapi:'3.1.0', info:{title:'Health',version:'1'}, paths:{
+  '/api/health':{get:{responses:{200:{description:'ok',content:{'application/json':{schema:{}}}}}}}
+}};
+new MutationObserver(() => {
+  const find = text => [...document.querySelectorAll('button')].find(b => b.textContent === text && !b.disabled);
+  const input = document.querySelector('.api-hub input[type=file]');
+  const textarea = document.querySelector('.tool-row textarea[rows]');
+  if (stage === 0 && find('API Hub')) {
+    stage++; find('API Hub').click();
+  } else if (stage === 1 && input) {
+    stage++;
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([JSON.stringify(doc)], 'health.json'));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  } else if (stage === 2 && find('Save API')) {
+    stage++; find('Save API').click();
+  } else if (stage === 3 && find('Use local test backend')) {
+    stage++; find('Use local test backend').click();
+  } else if (stage === 4 && document.querySelector('.api-connection input').value.includes('8001')) {
+    stage++; find('Connect API').click();
+  } else if (stage === 5 && find('Change connection')) {
+    stage++; find('Edit').click();
+  } else if (stage === 6 && textarea) {
+    stage++;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(textarea,
+      JSON.stringify({type:'object',properties:{status:{type:'string'}},required:['status']}));
+    textarea.dispatchEvent(new Event('input',{bubbles:true}));
+    queueMicrotask(() => find('Save tool').click());
+  } else if (stage === 7 && find('Test connection')) {
+    stage++; find('Test connection').click();
+  }
+}).observe(document, {childList:true,subtree:true,attributes:true});
+""", encoding="utf-8")
                 result = subprocess.run([
                     os.environ["STUDIO_TEST_CHROME"], "--headless", "--no-first-run",
                     f"--user-data-dir={profile}", "--disable-background-networking",
@@ -167,6 +209,9 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                 ], capture_output=True, check=True, timeout=40)
                 if run == 0:
                     assert b"Your support workspace" in result.stdout
+                elif run == 4:
+                    assert b"Validated GET response" in result.stdout, [code for _, code in seen]
+                    fetch.assert_awaited_with("http://127.0.0.1:8001", "/api/health", "", "")
                 elif run == 3:
                     assert b"Deleted Library" in result.stdout and b"No saved APIs" in result.stdout
                     assert b"getBook" not in result.stdout

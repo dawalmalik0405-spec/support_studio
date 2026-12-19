@@ -17,15 +17,42 @@ function Connection({ rows, record, spec, onSave }) {
   const tools = rows.filter(row => row.eligible);
   const ops = tools.map(tool => spec.operations.find(op => op.operationId === tool.operation_id));
   const servers = [...new Set(ops.flatMap(op => op.servers).filter(url => url.startsWith("https://")))];
-  const bases = [...new Set(tools.map(tool => tool.destination))];
+  const bases = [...new Set(tools.map(tool => tool.destination).filter(Boolean))];
+  const local = tools.find(t => t.local_base)?.local_base;
   const current = bases.length === 1 && bases[0];
   const [editing, setEditing] = useState(!current);
   const [base, setBase] = useState(current || (servers.length === 1 ? servers[0] : ""));
   const [credentials, setCredentials] = useState({});
+  const [auth, setAuth] = useState(tools.some(t => t.header) ? "api_key" : "public");
+  const [header, setHeader] = useState(tools.find(t => t.header)?.header || "X-API-Key");
+  const [key, setKey] = useState("");
+  const [testId, setTestId] = useState("");
+  const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const schemes = [...new Map(tools.filter(t => t.scheme).map(t => [t.scheme, t.header]))];
+  const localMode = !!local && base.trim() === local;
+  const targets = localMode ? tools.filter(t => t.local_base) : tools;
+  const schemes = [...new Map(targets.filter(t => t.scheme).map(t => [t.scheme, t.declared_header]))];
+  const declared = schemes.length > 1 || schemes.some(([, name]) => name === "Authorization");
+  const requiresKey = targets.some(t => t.declared_header);
+  const method = localMode ? "public" : requiresKey ? "api_key" : auth;
+  const testable = tools.filter((t, i) => !t.blocked && !ops[i].parameters.some(p => p.required));
+  const selected = testable.find(t => t.id === testId) || testable[0];
   if (!tools.length) return null;
+
+  async function testConnection() {
+    setBusy(true);
+    setResult("");
+    setError("");
+    try {
+      const response = await call(selected.id + "/test", "POST", { revision: selected.revision, arguments: {} });
+      setResult("Validated GET response in " + response.elapsed_ms + " ms.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function save(disconnect) {
     setBusy(true);
@@ -33,12 +60,17 @@ function Connection({ rows, record, spec, onSave }) {
     try {
       const next = await call("catalog/" + record.id + "/connection", "PUT", {
         base: disconnect ? null : base.trim(),
-        revisions: Object.fromEntries(tools.map(t => [t.id, t.revision])),
-        credentials: disconnect ? {} : Object.fromEntries(Object.entries(credentials).filter(([, v]) => v)),
+        revisions: Object.fromEntries((disconnect ? tools : targets).map(t => [t.id, t.revision])),
+        credentials: disconnect || !declared ? {} : Object.fromEntries(Object.entries(credentials).filter(([, v]) => v)),
+        auth: disconnect || declared ? undefined : method,
+        header: !disconnect && !declared && method === "api_key" ? header : undefined,
+        key: !disconnect && !declared && method === "api_key" ? key || undefined : undefined,
       });
       setCredentials({});
+      setKey("");
+      setResult("");
       setEditing(disconnect);
-      setBase(next.find(t => t.eligible)?.destination || "");
+      setBase(next.find(t => t.destination)?.destination || "");
       onSave(next);
     } catch (err) {
       setError(err.message);
@@ -48,34 +80,68 @@ function Connection({ rows, record, spec, onSave }) {
   }
 
   return <section className="tool-row api-connection">
-    <strong>{current ? "API connected" : "Connect this API"}</strong>
+    <strong>{current ? "Connection saved" : "Connect this API"}</strong>
     {current && <code>{current}</code>}
-    {!editing ? <button onClick={() => setEditing(true)}>Change connection</button> :
+    {!editing ? <>
+      {selected ? <>
+        <label>Test with
+          <select disabled={busy} value={selected.id} onChange={e => { setTestId(e.target.value); setResult(""); }}>
+            {testable.map(t => <option key={t.id} value={t.id}>GET {ops[tools.indexOf(t)].path}</option>)}
+          </select>
+        </label>
+        <button disabled={busy} onClick={testConnection}>Test connection</button>
+        {result && <p role="status">{result}</p>}
+      </> : <p>For a connection test, complete a GET tool’s response schema and credentials. Use Test on the tool if arguments are required.</p>}
+      <button disabled={busy} onClick={() => { setEditing(true); setError(""); }}>Change connection</button>
+    </> :
       <form onSubmit={event => { event.preventDefault(); save(false); }}>
-        <label>HTTPS base URL
+        {local && <button type="button" onClick={() => {
+          setBase(local); setCredentials({}); setKey("");
+        }}>Use local test backend</button>}
+        <label>Base URL
           <input type="url" required maxLength={512} value={base} list="api-servers"
             placeholder="https://api.example.com/v1" onChange={event => {
               setBase(event.target.value);
               setCredentials({});
+              setKey("");
             }} />
         </label>
         <datalist id="api-servers">{servers.map(url => <option key={url} value={url} />)}</datalist>
         <p>Verify the server before entering credentials. This URL applies to all listed GET operations in this revision.</p>
-        {ops.map(op => <code key={op.operationId}>GET {op.path}</code>)}
-        {schemes.map(([scheme, header]) => <label key={scheme}>{scheme} · {header}
+        {targets.map(t => <code key={t.id}>GET {ops[tools.indexOf(t)].path}</code>)}
+        {localMode && <p>Local testing only. Credentials and agent access are disabled.</p>}
+        {!declared && <>
+          <label>Authentication
+            <select disabled={localMode} value={method}
+              onChange={e => { setAuth(e.target.value); setKey(""); }}>
+              <option disabled={requiresKey} value="public">Public API</option>
+              <option value="api_key">API Key</option>
+            </select>
+          </label>
+          {method === "api_key" && <>
+            <p>The key is sent on all listed GETs. Use a key header such as X-API-Key or X-Service-Token.</p>
+            <label>Header name<input required maxLength={64} value={header} onChange={event => {
+              setHeader(event.target.value); setKey("");
+            }} /></label>
+            <label>API key<input type="password" autoComplete="new-password" maxLength={4096}
+              placeholder="Enter key or leave blank to keep an unchanged binding"
+              value={key} onChange={event => setKey(event.target.value)} /></label>
+          </>}
+        </>}
+        {declared && schemes.map(([scheme, header]) => <label key={scheme}>{scheme} · {header}
           <input type="password" autoComplete="new-password" maxLength={4096}
             value={Object.hasOwn(credentials, scheme) ? credentials[scheme] : ""}
             placeholder={header === "Authorization" ? "Bearer token without prefix" : "API key"}
             onChange={e => setCredentials({ ...credentials, [scheme]: e.target.value })} />
         </label>)}
-        {schemes.length > 0 && <p>Each credential applies to tools using its scheme. Leave blank to configure later or keep saved credentials on the same URL.</p>}
+        {declared && <p>These operations require the credential schemes declared by the API.</p>}
         {bases.some(Boolean) && <p>Saving turns off the listed tools. Changing the URL clears previous credentials.</p>}
         <button disabled={busy} className="connect-api">{busy ? "Saving…" : "Connect API"}</button>
         {bases.some(Boolean) && <button type="button" disabled={busy} onClick={() => {
           if (window.confirm("Disconnect these GET tools and remove their saved credentials?")) save(true);
         }}>Disconnect</button>}
         {current && <button type="button" disabled={busy} onClick={() => {
-          setBase(current); setCredentials({}); setEditing(false); setError("");
+          setBase(current); setCredentials({}); setKey(""); setEditing(false); setError("");
         }}>Cancel</button>}
       </form>}
     {error && <p role="alert">{error}</p>}
@@ -83,6 +149,7 @@ function Connection({ rows, record, spec, onSave }) {
 }
 
 function ToolRow({ tool, op, update }) {
+  const [responseSchema, setResponseSchema] = useState("");
   const [mode, setMode] = useState("");
   const [name, setName] = useState(tool.name);
   const [description, setDescription] = useState(tool.description);
@@ -94,6 +161,7 @@ function ToolRow({ tool, op, update }) {
   const [busy, setBusy] = useState(false);
 
   function show(next) {
+    setResponseSchema(tool.response_schema ? JSON.stringify(tool.response_schema, null, 2) : "");
     setMode(next);
     setError("");
     setResult(null);
@@ -140,13 +208,15 @@ function ToolRow({ tool, op, update }) {
         <code>{op.method} {op.path}</code>
       </div>
       <button role="switch" aria-checked={tool.enabled} aria-label={"Enable " + tool.name}
-        disabled={busy || (!tool.enabled && !!tool.blocked)}
+        disabled={busy || (!tool.enabled && (!!tool.blocked || tool.local_only))}
         onClick={() => run("PATCH", { enabled: !tool.enabled })}>
         <span />{tool.enabled ? "On" : "Off"}
       </button>
     </div>
     {tool.description && <p>{tool.description}</p>}
     {tool.blocked && <p className="tool-note">{tool.blocked}</p>}
+    {tool.local_only && <p>Local test only · Agent switch locked</p>}
+    {tool.needs_schema && !tool.response_schema && <p className="tool-note">Missing response schema · Choose Edit to define it.</p>}
     <div className="tool-actions">
       <button disabled={busy} onClick={() => show("edit")}>Edit</button>
       <button disabled={busy || !!tool.blocked} onClick={() => show("test")}>Test</button>
@@ -154,10 +224,16 @@ function ToolRow({ tool, op, update }) {
     </div>
     {mode === "edit" && <form onSubmit={event => {
       event.preventDefault();
-      run("PATCH", { name, description, credential: clear ? "" : credential || undefined });
+      run("PATCH", { name, description, credential: clear ? "" : credential || undefined,
+        response_schema: responseSchema.trim() || undefined });
     }}>
       <label>Tool name<input required maxLength={256} value={name} onChange={e => setName(e.target.value)} /></label>
       <label>Description<textarea maxLength={500} value={description} onChange={e => setDescription(e.target.value)} /></label>
+      {tool.needs_schema && <label>Expected JSON response schema (HTTP 200)
+        <textarea rows={6} value={responseSchema} maxLength={10000}
+          placeholder='{"type":"object","required":["status"],"properties":{"status":{"type":"string"}}}'
+          onChange={e => setResponseSchema(e.target.value)} />
+      </label>}
       <p>Tool ID <code>{tool.id}</code></p>
       {tool.eligible && <p>{tool.destination || "Use Connect API above to set the server."}</p>}
       {tool.header && tool.destination && <>
@@ -211,7 +287,7 @@ export default function Tools({ record, spec }) {
   return <section className="tool-panel">
     <h2>Tools</h2>
     <p>Test a connected GET even when its switch is off. Switches control availability to agents across the workspace.</p>
-    {rows && <Connection rows={rows} record={record} spec={spec} onSave={setRows} />}
+    {rows && <Connection key={rows.map(t => t.revision).join("-")} rows={rows} record={record} spec={spec} onSave={setRows} />}
     {error ? <p role="alert">{error}</p> : !rows ? <p>Loading tools…</p> :
       rows.length === 0 ? <p>No tools remain in this revision.</p> :
       rows.map(tool => <ToolRow key={tool.id + ":" + tool.revision} tool={tool}

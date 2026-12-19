@@ -8,6 +8,8 @@ This plan separates implemented checks from future release gates. See [PROGRESS.
 
 ## Environments and evidence
 
+**Connection options** — Exercise 3.1 nullable types and multipart metadata in JSON and YAML. Test missing schemas, malformed edits and projection, API key rotation and header denial, live fixture GET requests, normal-mode loopback denial, exact development registration and disabled agent access. Chrome verifies local selection, schema editing and one-click testing with a mocked transport.
+
 **Saved API deletion** — Chrome cancels and then confirms deletion and checks the empty catalog. The integration test covers absent sessions, foreign workspaces, invalid origins, credential and hidden-tool removal, retaining another revision and reimporting with new disabled tools.
 
 **T03 dashboard follow-up** — Verify multi-tool connection, rejected foreign sessions, origins, unsafe DNS and stale snapshots, credential removal on server change, and disconnect. Chrome connects via the form and tests a switched-off GET with a mocked transport before toggling and deleting. The HTTPS integration test independently confirms a real GET over the test socket while the switch remains off.
@@ -46,7 +48,7 @@ Record build revision, test ID, environment, substitute services, actual outcome
 
 | ID | Level and exercise | Expected outcome |
 |---|---|---|
-| I01 | Unit and integration. Import equivalent JSON and YAML specs with path and query parameters, nested JSON body, enums, required fields, multiple response codes and auth metadata. Repeat import. Later compare manual, URL, Swagger 2 and 3.1 inputs. | Deterministic normalized operations, stable identities, versioned edits and no accidental enabling or credential persistence in schemas. Unsupported versions are reported clearly. |
+| I01 | Unit and integration. Import equivalent OpenAPI 3.0 and 3.1 JSON and YAML specs with path and query parameters, nested JSON body, enums, required fields, multiple response codes and auth metadata. Repeat import. Later compare manual, URL and Swagger 2 inputs. | Deterministic normalized operations, stable identities, versioned edits and no accidental enabling or credential persistence in schemas. Unsupported versions are reported clearly. |
 | I02 | Unit. Empty files, malformed YAML, duplicate IDs, unsafe tags, remote or cyclic references, ambiguous encodings, missing parameters, unsupported media, oversized and deeply nested objects. | Bounded parse, precise field errors and no external fetch or partial activation. |
 | I03 | Unit and application. Compile and edit tools. Reject extra fields, wrong types, invalid enums, malformed upstream results, changed tool revisions and model-supplied URLs or headers. | Strict validation on save and dispatch. Invalid inputs produce zero requests. Unexpected output is not presented as success. |
 | I04 | Unit. Compare explicit links, matching IDs, incompatible types, ambiguous names and cycles in both applications. | Suggest typed relationships with evidence. Ambiguity requires review. Reject cycles and undeclared joins. |

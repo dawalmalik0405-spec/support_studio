@@ -2,7 +2,7 @@
 
 **Baseline recorded 19 December 2026 · branch main · application revision a5095be**
 
-**Status** — T03 verified. The local database is at 0004 with three disabled tools for two saved API revisions. No local destination was approved. No login or deployment was added.
+**Status** — T03 connection options verified. The local database is at 0005. Normal startup blocks local destinations. Development mode permits explicit dashboard GET tests. The operator application remains stopped.
 
 [Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
 
@@ -17,7 +17,14 @@
 | Conditional P1 | T10 dependency suggestions and T11 cards/tables only after P0 is stable. |
 | Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
 
-**Planning budget** — T01 took about 13 minutes, T02 about 10 minutes, the ownership repair about 8 minutes and T03 about 10 minutes active and elapsed including verification. About 33 h 30 min remain on a continuous 38-hour clock from T01 including gaps. Remaining estimates are 16.25 P0 and 1.75 conditional P1 hours. Preserve breaks and the four-hour buffer. Submission time is unconfirmed.
+**Planning budget** — About 24 hours remain under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 16.25 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+
+## Connection options · 20 December 2026
+
+- Approximately 9 minutes active and elapsed. The approved early T16 subset covers OpenAPI 3.1 files. URL import, manual REST and Swagger 2 remain pending. Updated API Hub and Tools JSX, importer, models, policy, transport, tool service and routes, development launcher, migration, tests and docs.
+- Parsed the operator's downloaded specification offline, then saved it in disposable memory. Nine tools were generated. Five GETs needed output schemas. With the reviewed status schema, only the health path qualified for default development testing. The user's backend was not contacted. No persistent import was made.
+- Frontend lint passed. All 63 tests passed on disposable PostgreSQL with Chrome, temporary HTTP and HTTPS fixtures and mocked browser transport. Confirmed header restrictions, encrypted credential handling, disabled-by-default local access and output validation. The existing Google SDK Python support warning remains.
+- Backed up the local database to an encrypted archive under ignored `data/backups/`, restored to a disposable cluster, rehearsed and applied 0005 with authorization. Verified existing tool data and all managed tables. No live app startup. T04 remains pending.
 
 ## Saved API deletion · 19 December 2026
 

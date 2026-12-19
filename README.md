@@ -144,7 +144,7 @@ The interactive API reference is at `/docs` on the API server. Open the dashboar
 1. Start the updated backend and frontend as above. Select **API Hub**. Choose [library.json](examples/library.json). Expand GET and PUT to inspect the path ID, language choices, nested book body and responses. Expand the security declarations to see bearer authentication metadata.
 2. Choose [rooms.yaml](examples/rooms.yaml). Expect one GET operation for availability, a required day parameter and an API key declaration. These examples use fictional hosts. No host is contacted.
 3. With the catalog migration installed, select **Save API**, reload and reopen the saved revision. Saving the same file twice reuses the revision. Change the version in a copy and save it to create a new revision under the same title.
-4. For a negative test, change the OpenAPI version in a copy to `3.1.0`. Expect an error at `$.openapi` with no save. Use only sanitized specs. Names, URLs, constraints and enum values are visible to the workspace.
+4. For a negative test, change the OpenAPI version in a copy to `3.2.0`. Expect an error at `$.openapi` with no save. Use only sanitized specs. Names, URLs, constraints and enum values are visible to the workspace.
 
 To exercise saving without migrating your database, run `python -m pytest -q tests/test_api_hub.py` in the activated virtual environment.
 
@@ -154,16 +154,28 @@ In **API Hub**, select the title and revision under **Saved revisions**. Choose 
 
 ### Manage tools
 
-Revision `0004_tools` is required for new imports. On an authorized, backed-up 0003 installation, run `python -m alembic upgrade head` after rehearsal. Start the updated backend and open **API Hub**. Select a saved revision. Each operation starts with a tool switched off. Edit its name or description and save. Edits turn off the tool for review. **Delete** requires confirmation and permanently hides that tool from this revision, clears the binding and removes its encrypted credential. The imported specification and external application remain unchanged. Reimporting identical content reuses that revision.
+Revision `0005_tool_options` is required. On an authorized, backed-up older installation, run `python -m alembic upgrade head` after rehearsal. Start the updated backend and open **API Hub**. Select a saved revision. Each operation starts with a tool switched off. Edit its name or description and save. Edits turn off the tool for review. **Delete** requires confirmation and permanently hides that tool from this revision, clears the binding and removes its encrypted credential. The imported specification and external application remain unchanged. Reimporting identical content reuses that revision.
 
 Use the private dashboard to connect a trusted HTTPS service once for each saved API revision. No terminal step is required.
 
 1. Under **Tools**, review the listed GET paths and confirm the HTTPS base URL independently. Include a fixed path prefix if needed. Omit credentials, query strings and operation paths. A detected server is only a suggestion.
-2. Enter the credential for each required scheme without a bearer prefix and click **Connect API**. Anonymous operations need no credential. You can also set a credential later through **Edit**. Connecting validates the destination and saves settings. It does not verify upstream credentials.
+2. Select **Public API** for anonymous operations or **API Key** for a shared header. Check all listed GET paths before attaching a key. Use a restricted key header such as `X-API-Key` or `X-Service-Token`. Existing bearer or multiple declared schemes keep their dedicated fields. Click **Connect API**. Connecting validates the destination and saves settings. It does not verify upstream credentials.
 3. Leave the switch off. Click **Test**, enter the arguments and choose **Run test** to send a real GET. Review the response and elapsed time. Testing does not grant agent access. Use the switch for workspace availability. Per-agent permissions are a separate task.
 4. **Change connection** lets you update the URL or disconnect. Saving resets switches. Changing servers or disconnecting clears old credentials. A blank credential on the same server preserves the stored value. Use **Disconnect** to block further dashboard tests too.
 
-The sample hosts are fictional. Leave them unapproved. Run `python -m pytest -q tests/test_tools.py` to try the two temporary HTTPS services with synthetic data. Only the test harness connects to those local sockets. Regular execution rejects local addresses.
+The sample hosts are fictional. Leave them unapproved. Run `python -m pytest -q tests/test_tools.py` to try the temporary services with synthetic data. Regular startup rejects local addresses.
+
+### Test a local backend
+
+1. Run your own backend on `127.0.0.1:8001`. Verify that `GET /api/health` is public and read-only. For a local development session, start Support Studio from the repository root using `python -m studio.local_dev` in the activated environment in place of the usual backend command. Start the frontend normally. This starts the usual application including local models and index reconciliation.
+2. In **API Hub**, upload your OpenAPI 3.0 or 3.1 JSON/YAML file and save. Click **Use local test backend**, review the listed paths and click **Connect API**. Only explicitly configured, parameter-free public GET paths qualify. Local keys and agent access are disabled. The default target is only `http://127.0.0.1:8001/api/health`. For a different reviewed local service, use `--target-port` and repeat `--allow-get` with exact literal paths as needed. Do not include sensitive or state-changing endpoints.
+3. If the GET lacks a declared JSON 200 schema, open its **Edit** form. Enter a JSON schema matching the actual response and click **Save tool**. For a health response containing a string status, use the following.
+
+```json
+{"type":"object","required":["status"],"properties":{"status":{"type":"string"}}}
+```
+
+4. Use **Test connection** for a configured GET without required inputs. It sends a real request and validates the response. Use **Test → Run test** on the tool to inspect the projected data or supply required inputs. Restarting in normal mode disables loopback access, including previously saved local destinations.
 
 ### Isolated development checks
 

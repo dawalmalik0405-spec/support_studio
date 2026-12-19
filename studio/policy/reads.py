@@ -30,6 +30,13 @@ def public_address(address):
     return str(ip)
 
 
+def api_key_header(name):
+    if (not isinstance(name, str) or not re.fullmatch(r"(?:X-)?(?:[A-Z0-9]+-)*(?:APIKEY|KEY|TOKEN)", name, re.I | re.ASCII)
+            or len(name) > 64 or name.lower().startswith(("proxy-", "sec-", "x-forwarded-"))):
+        raise HTTPException(422, "Use an API key header such as X-API-Key or X-Service-Token.")
+    return name
+
+
 def credential_header(doc, op):
     security = op["security"]
     if not security or security == [{}]:
@@ -38,15 +45,13 @@ def credential_header(doc, op):
         scheme = doc["securitySchemes"][next(iter(security[0]))]
         if scheme.get("scheme") == "bearer":
             return "Authorization"
-        if scheme.get("in") == "header" and re.fullmatch(r"X-[\w-]{1,60}", scheme["name"], re.ASCII | re.I):
-            name = scheme["name"]
-            if name.lower().endswith(("-key", "-token")):
-                return name
+        if scheme.get("in") == "header":
+            return api_key_header(scheme["name"])
     raise HTTPException(403, "Unsupported credential scheme.")
 
 
 def supported_schema(s):
-    if "pattern" in s or s.get("format") not in (None, "date", "int32", "int64", "float", "double"):
+    if not s.get("type") or "pattern" in s or s.get("format") not in (None, "date", "int32", "int64", "float", "double"):
         return False
     if s["type"] == "object":
         return bool(s["properties"]) and all(supported_schema(v) for v in s["properties"].values())
@@ -55,7 +60,12 @@ def supported_schema(s):
     return True
 
 
-def check_contract(doc, op):
+def missing_output(op):
+    response = op["responses"].get("200")
+    return response is not None and not response["content"].get("application/json", {}).get("schema")
+
+
+def check_contract(doc, op, tool=None, *, allow_missing=False):
     if op["method"] != "GET" or op["requestBody"] or op["deprecated"]:
         raise HTTPException(403, "Only active GET operations without bodies are supported.")
     if ("//" in op["path"] or not op["path"].isascii()
@@ -64,14 +74,23 @@ def check_contract(doc, op):
     if len(op["parameters"]) > 64:
         raise HTTPException(403, "Too many input parameters.")
     for p in op["parameters"]:
-        if (p["in"] not in ("path", "query") or p["schema"]["type"] in ("object", "array")
+        if (p["in"] not in ("path", "query") or p["schema"].get("type") in ("object", "array")
                 or not supported_schema(p["schema"]) or p["schema"].get("nullable")
                 or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", p["name"])):
             raise HTTPException(403, "Unsupported parameter contract.")
     output = op["responses"].get("200", {}).get("content", {}).get("application/json", {}).get("schema")
+    if missing_output(op) and tool is not None:
+        output = tool.response_schema
+    header = credential_header(doc, op)
+    if tool is not None and tool.api_key_header:
+        if header == "Authorization":
+            raise HTTPException(403, "Bearer security cannot be overridden.")
+        header = api_key_header(tool.api_key_header)
+    if allow_missing and missing_output(op) and not output:
+        return header, None
     if not output or not supported_schema(output):
         raise HTTPException(403, "A supported JSON 200 response contract is required.")
-    return credential_header(doc, op), output
+    return header, output
 
 
 def project(value, schema):

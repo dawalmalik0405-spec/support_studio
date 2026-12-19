@@ -7,6 +7,7 @@ from fastapi import HTTPException
 import h11
 
 from studio.policy.reads import public_address
+from studio.policy import local
 
 
 async def resolve(host):
@@ -25,8 +26,15 @@ async def connect(address, host):
 async def fetch(host, path, header, secret):
     try:
         async with asyncio.timeout(8):
-            address = await resolve(host)
-            reader, writer = await connect(address, host)
+            if local.matches(host):
+                port = local.check(host, path)
+                if header or secret:
+                    raise HTTPException(403, "Credentials are forbidden for local tests.")
+                reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                host = f"127.0.0.1:{port}"
+            else:
+                address = await resolve(host)
+                reader, writer = await connect(address, host)
             try:
                 headers = [("Host", host), ("Accept", "application/json"), ("Connection", "close")]
                 if header:

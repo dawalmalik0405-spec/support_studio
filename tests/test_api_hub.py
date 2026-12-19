@@ -20,6 +20,22 @@ def send(client, body=BOOKS, media=JSON, path=SAVE):
     return client.post(path, content=body, headers={"Content-Type": media})
 
 
+def test_openapi31_fastapi_shapes():
+    spec = json.loads(BOOKS)
+    spec["openapi"] = "3.1.0"
+    props = spec["components"]["schemas"]["Book"]["properties"]
+    props["title"] = {"anyOf": [{"type": "string"}, {"type": "null"}]}
+    props["pages"]["type"] = ["integer", "null"]
+    spec["paths"]["/upload"] = {"post": {
+        "requestBody": {"content": {"multipart/form-data": {"schema": {"type": "object"}}}},
+        "responses": {"200": {"description": "ok", "content": {JSON: {}}}}}}
+    data = normalize(json.dumps(spec).encode(), JSON)
+    assert data == normalize(yaml.safe_dump(spec).encode(), YAML)
+    fields = data["operations"][0]["responses"]["200"]["content"][JSON]["schema"]["properties"]
+    assert fields["pages"]["nullable"] and fields["title"]["nullable"]
+    assert data["operations"][-1]["requestBody"]["content"]["multipart/form-data"]["unsupported"]
+
+
 def test_round_trip(client):
     client.post("/workspace/bootstrap")
     spec = json.loads(BOOKS)
@@ -79,7 +95,7 @@ def test_invalid_encoding_and_structure(raw, media):
 
 
 @pytest.mark.parametrize("before,after,reason", [
-    (b"3.0.3", b"3.1.0", "openapi"),
+    (b"3.0.3", b"3.2.0", "openapi"),
     (b"getBook", b"editBook", "operationId"),
     (b"{id}", b"{other}", "parameters"),
     (b"application/json", b"text/plain", "content"),

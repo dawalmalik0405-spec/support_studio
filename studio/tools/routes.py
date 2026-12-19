@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from anyio import from_thread
@@ -16,6 +16,7 @@ from studio.api_hub.reader import decode
 from studio.api_hub.routes import storage, workspace
 from studio.models import ApiConnection, Tool, ToolCredential
 from studio.policy.reads import check_contract, destination, project, request_path
+from studio.policy import local
 from . import transport
 from .service import change, connect_catalog, describe, owned
 
@@ -29,6 +30,7 @@ class Revision(BaseModel):
 
 
 class Edit(Revision):
+    response_schema: str | None = Field(None, max_length=10000)
     name: str | None = Field(None, max_length=256)
     description: str | None = Field(None, max_length=500)
     credential: str | None = Field(None, pattern=r"^[!-~]*$", max_length=4096, repr=False)
@@ -42,6 +44,9 @@ class Trial(Revision):
 class Connection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     base: str | None = Field(min_length=1, max_length=512)
+    auth: Literal["public", "api_key"] | None = None
+    header: str | None = Field(None, max_length=64)
+    key: str | None = Field(None, pattern=r"^[!-~]+$", max_length=4096, repr=False)
     revisions: dict[str, Annotated[int, Field(gt=0)]] = Field(min_length=1, max_length=100)
     credentials: dict[str, Annotated[str, Field(pattern=r"^[!-~]+$", max_length=4096)]] = Field(
         default_factory=dict, repr=False)
@@ -122,8 +127,13 @@ def trial(tool_id: UUID, company: UUID = Depends(workspace), request: Trial = De
           db: Session = Depends(storage)):
     tool, doc, op, credential = owned(db, company, tool_id, request.revision)
     # Private dashboard diagnostics only. Never use this route for agent dispatch.
-    header, schema = check_contract(doc, op)
-    host, prefix = destination(tool.approved_base)
+    header, schema = check_contract(doc, op, tool)
+    if local.matches(tool.approved_base):
+        if not local.available(op) or header:
+            raise HTTPException(403, "Local testing is unavailable for this operation.")
+        host, prefix = tool.approved_base, ""
+    else:
+        host, prefix = destination(tool.approved_base)
     path = request_path(prefix, op, request.arguments)
     secret = ""
     if header:

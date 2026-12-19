@@ -23,10 +23,96 @@ from studio.models import ApiConnection, Tool, ToolCredential
 from studio.api_hub.importer import normalize
 from sqlalchemy.orm import Session
 from studio.policy.reads import destination, public_address
+from studio.policy import local
 from studio.tools import transport
 from studio.tools.service import bind
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def health_catalog(client):
+    client.post("/workspace/bootstrap")
+    doc = {"openapi": "3.1.0", "info": {"title": "Health", "version": "1"},
+           "paths": {path: {"get": {"responses": {"200": {"description": "Health", "content": {
+               "application/json": {"schema": {}}}}}}} for path in ("/api/health", "/api/private")}}
+    response = client.post("/api-hub/imports", json=doc)
+    assert response.status_code == 200
+    return "/tools/catalog/" + response.json()["id"]
+
+
+def test_local_test_mode(client, monkeypatch):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            hits.append((self.path, self.headers.get("Authorization"), self.headers.get("X-API-Key")))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"status":"ok","hidden":"ignored"}')
+
+    hits = []
+    monkeypatch.setattr(local, "_base", None)
+    monkeypatch.setattr(local, "_paths", frozenset())
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            catalog = health_catalog(client)
+            route = catalog + "/connection"
+            row = read(client, catalog)
+            assert row["needs_schema"] and row["local_base"] is None
+            base = f"http://127.0.0.1:{server.server_port}"
+            payload = {"base": base, "auth": "public", "revisions": {row["id"]: 1}}
+            assert client.put(route, json=payload).status_code == 403
+            local.configure(server.server_port, ["/api/health"])
+            assert client.put(route, json=dict(payload, auth="api_key", header="X-API-Key", key="fixture")).status_code == 403
+            assert client.put(route, json=payload).status_code == 200
+            connected, private = client.get(catalog).json()
+            assert not private["destination"] and connected["local_only"]
+            assert invoke(client, connected, {}).status_code == 403
+            for bad in ("{}", "not JSON", '{"type":"string","type":"number"}', '{"$ref":"https://example.invalid"}'):
+                assert patch(client, connected, response_schema=bad).status_code == 422
+            definition = {"type": "object", "required": ["status"], "properties": {"status": {"type": "string"}}}
+            tool = patch(client, connected, response_schema=json.dumps(definition)).json()
+            assert patch(client, tool, enabled=True).status_code == 403
+            assert invoke(client, private, {}).status_code == 403
+            assert hits == []
+            assert invoke(client, tool, {}).json()["result"] == {"status": "ok"}
+            local.configure(server.server_port, ["/another"])
+            assert invoke(client, tool, {}).status_code == 403
+            monkeypatch.setattr(local, "_base", None)
+            assert invoke(client, tool, {}).status_code == 403
+            assert hits == [("/api/health", None, None)]
+        finally:
+            server.shutdown()
+
+
+def test_custom_auth(client, applications):
+    catalog = health_catalog(client)
+    route = catalog + "/connection"
+    tool = read(client, catalog)
+    tool = patch(client, tool, response_schema='{"type":"string"}').json()
+    def connect(**kwargs):
+        revisions = {r["id"]: r["revision"] for r in client.get(catalog).json()}
+        return client.put(route, json={"base": "https://library.invalid", "revisions": revisions, **kwargs})
+
+    key = secrets.token_hex()
+    for header in ("Host", "X-Forwarded-Key", "Authorization", "X-Api-Key\r\nInjected", "Cookie"):
+        result = connect(auth="api_key", header=header, key=key)
+        assert result.status_code == 422 and key not in result.text
+    assert connect(auth="public", key=key).status_code == 422
+    response = connect(auth="api_key", header="X-Project-Key", key=key)
+    assert response.status_code == 200 and key not in response.text
+    server = applications["library.invalid"]
+    server.header, server.expected, server.body = "X-Project-Key", key, b'"ok"'
+    assert invoke(client, read(client, catalog), {}).json()["result"] == "ok"
+    assert connect(auth="api_key", header="X-New-Key").status_code == 422
+    assert connect(auth="public").status_code == 200
+    assert not read(client, catalog)["credential_saved"]
+    server.expected = None
+    assert invoke(client, read(client, catalog), {}).status_code == 200
+    assert server.hits == [("/api/health", True), ("/api/health", True)]
 
 
 def save(client, filename="library.json"):
