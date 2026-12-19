@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import "./ApiHub.css";
+import Tools from "./Tools";
 
 const base = import.meta.env.VITE_API_BASE_URL + "/api-hub/";
 
@@ -126,6 +127,7 @@ export default function ApiHub() {
           {current?.file && <button className="button button-primary" disabled={busy || loading || !!storageError} onClick={save}>Save API</button>}
         </div>
         {error && <p role="alert">{error}</p>}
+        {current?.record && <Tools key={current.record.id} record={current.record} spec={current.spec} />}
         {current ? <Preview spec={current.spec} /> : !error && !busy &&
           <p>Choose a file or saved revision to inspect its parameters, request bodies and responses.</p>}
       </article>

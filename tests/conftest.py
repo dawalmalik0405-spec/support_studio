@@ -110,12 +110,12 @@ def empty_engine(request, tmp_path):
 
 @pytest.fixture
 def upgrade(empty_engine):
-    def run(*, adopt=False):
+    def run(*, adopt=False, target="head"):
         cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
         cfg.cmd_opts = Namespace(x=["adopt_existing=true"] if adopt else [])
         with empty_engine.begin() as connection:
             cfg.attributes["connection"] = connection
-            command.upgrade(cfg, "head")
+            command.upgrade(cfg, target)
     return run
 
 

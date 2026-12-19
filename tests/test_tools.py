@@ -1,0 +1,237 @@
+"""T03. Loopback TLS exists only in test-owned socket wiring."""
+import asyncio
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import secrets
+import ssl
+from threading import Thread
+from unittest.mock import AsyncMock
+from uuid import UUID
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+from fastapi import HTTPException
+import pytest
+from sqlalchemy import select
+
+from data_connection.db_models import Company
+from studio.models import ApiConnection, Tool, ToolCredential
+from studio.api_hub.importer import normalize
+from sqlalchemy.orm import Session
+from studio.policy.reads import destination, public_address
+from studio.tools import transport
+from studio.tools.service import bind
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def save(client, filename="library.json"):
+    client.post("/workspace/bootstrap")
+    response = client.post("/api-hub/imports", content=(EXAMPLES / filename).read_bytes(),
+                           headers={"Content-Type": "application/" + filename.split(".")[1]})
+    assert response.status_code == 200
+    return "/tools/catalog/" + response.json()["id"]
+
+
+def test_existing_import_backfill(empty_engine, upgrade):
+    upgrade(target="0003_whatsapp_phone")
+    definition = normalize((EXAMPLES / "library.json").read_bytes(), "application/json")
+    with Session(empty_engine) as db:
+        company = Company(company="Fixture")
+        db.add(company)
+        db.flush()
+        db.add(ApiConnection(company_id=company.id, title="Library", revision=1,
+                             fingerprint="fixture", definition=definition))
+        db.commit()
+    upgrade()
+    upgrade()
+    with Session(empty_engine) as db:
+        assert db.scalar(select(ApiConnection.definition)) == definition
+        rows = db.scalars(select(Tool)).all()
+        assert len(rows) == 2 and all(not t.enabled and not t.approved_base for t in rows)
+
+
+def read(client, catalog):
+    return next(t for t in client.get(catalog).json() if t["operation_id"] != "editBook")
+
+
+def url(row):
+    return "/tools/" + row["id"]
+
+
+def patch(client, row, **fields):
+    return client.patch(url(row), json={"revision": row["revision"], **fields})
+
+
+def test_controls(client, client_factory, sessions):
+    catalog = save(client)
+    other = client_factory()
+    other.post("/workspace/bootstrap")
+    row = read(client, catalog)
+    write = next(t for t in client.get(catalog).json() if t["operation_id"] == "editBook")
+    assert not row["enabled"] and not write["enabled"]
+    assert patch(client, write, enabled=True).status_code == 403
+    assert patch(client, row, enabled=True).status_code == 403
+    assert patch(client, row, enabled=True, name="Changed").status_code == 422
+    invalid = patch(client, row, credential="private-value\n")
+    assert invalid.status_code == 422 and "private-value" not in invalid.text
+    assert patch(client, row, destination="https://example.invalid").status_code == 422
+    assert other.get(catalog).status_code == patch(other, row, enabled=True).status_code == 404
+    assert other.request("DELETE", url(row), json={"revision": 1}).status_code == 404
+    assert client.post(url(row) + "/test", json={"revision": 1, "arguments": {}}).status_code == 403
+    updated = patch(client, row, name="Find book", description="Look up by ID").json()
+    assert updated["name"] == "Find book" and updated["revision"] == 2
+    assert patch(client, row, name="stale").status_code == 409
+    assert client.request("DELETE", url(row), json={"revision": 2}).status_code == 200
+    assert client.get(save(client)).json() == [write]
+    assert patch(client, updated, enabled=True).status_code == 404
+
+
+def enable(client, sessions, filename, host):
+    catalog = save(client, filename)
+    row = read(client, catalog)
+    with sessions() as db:
+        bind(db, db.scalar(select(Company.id)), UUID(row["id"]), 1, "https://" + host + "/v1")
+    row = read(client, catalog)
+    assert patch(client, row, enabled=True).status_code == 403
+    secret = secrets.token_hex(16)
+    response = patch(client, row, credential=secret)
+    assert response.status_code == 200 and secret not in response.text
+    row = patch(client, response.json(), enabled=True).json()
+    assert row["enabled"] and secret not in client.get(catalog).text
+    with sessions() as db:
+        assert secret not in db.get(ToolCredential, UUID(row["id"])).ciphertext
+    return row, secret
+
+
+def invoke(client, row, args):
+    return client.post(url(row) + "/test", json={"revision": row["revision"], "arguments": args})
+
+
+def test_argument_denials_and_output(client, sessions, monkeypatch):
+    row, secret = enable(client, sessions, "library.json", "library.invalid")
+    fetch = AsyncMock()
+    monkeypatch.setattr(transport, "fetch", fetch)
+    for args in ({}, {"path.id": True}, {"path.id": "1"}, {"path.id": 1, "headers": "x"},
+                 {"path.id": 1, "query.language": "other"}, {"path.id": 1, "url": "https://host.invalid"}):
+        assert invoke(client, row, args).status_code == 422
+    assert invoke(client, dict(row, revision=1), {"path.id": 2}).status_code == 409
+    fetch.assert_not_called()
+    for data in (b"not JSON", b"{}", b'{"title": 4}', json.dumps({"title": secret}).encode()):
+        fetch.return_value = data
+        result = invoke(client, row, {"path.id": 2})
+        assert result.status_code == 502 and secret not in result.text
+    disabled = patch(client, row, enabled=False).json()
+    assert invoke(client, disabled, {"path.id": 2}).status_code == 403
+    assert client.request("DELETE", url(row), json={"revision": disabled["revision"]}).status_code == 200
+    with sessions() as db:
+        assert db.get(ToolCredential, UUID(row["id"])) is None
+
+
+@pytest.mark.parametrize("base", ["http://public.invalid", "https://localhost", "https://a.invalid:8080",
+                                  "https://127.0.0.1", "https://a.invalid/../x", "https://user@a.invalid"])
+def test_bad_origins(base):
+    with pytest.raises(HTTPException):
+        destination(base)
+
+
+def test_address_policy(monkeypatch):
+    for address in ("127.0.0.1", "10.0.0.1", "169.254.1.1", "::1", "::ffff:127.0.0.1", "224.0.0.1", "192.0.2.1"):
+        with pytest.raises(HTTPException):
+            public_address(address)
+
+    async def check():
+        public = (None, None, None, None, ("8.8.8.8", 443))
+        local = (None, None, None, None, ("127.0.0.1", 443))
+        resolver = AsyncMock(side_effect=[[public], [public, local], [local]])
+        monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolver)
+        connect = AsyncMock(side_effect=TimeoutError)
+        monkeypatch.setattr(transport, "connect", connect)
+        for status in (504, 403, 403):
+            with pytest.raises(HTTPException) as error:
+                await transport.fetch("test.invalid", "/", "", "")
+            assert error.value.status_code == status
+        connect.assert_awaited_once_with("8.8.8.8", "test.invalid")
+    asyncio.run(check())
+
+
+@pytest.fixture
+def applications(tmp_path, monkeypatch):
+    servers = {}
+    trusted = ssl.create_default_context()
+    hosts = ("library.invalid", "rooms.invalid")
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hosts[0])])
+    now = datetime.now(timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - timedelta(minutes=1))
+            .not_valid_after(now + timedelta(hours=1))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(h) for h in hosts]), critical=False)
+            .sign(key, hashes.SHA256()))
+    pem = tmp_path / "server.pem"
+    pem.write_bytes(cert.public_bytes(serialization.Encoding.PEM) + key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    trusted.load_verify_locations(cadata=cert.public_bytes(serialization.Encoding.PEM).decode())
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(pem)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            app = self.server
+            app.hits.append((self.path, self.headers.get(app.header) == app.expected))
+            self.send_response(app.status)
+            self.send_header("Content-Type", "application/json")
+            if app.status == 302:
+                self.send_header("Location", "https://redirect.invalid")
+            self.end_headers()
+            self.wfile.write(app.body)
+
+    async def local_connect(address, host):
+        assert address == "8.8.8.8"
+        return await asyncio.open_connection("127.0.0.1", servers[host].server_port,
+                                             ssl=trusted, server_hostname=host)
+
+    monkeypatch.setattr(transport, "connect", local_connect)
+    monkeypatch.setattr(transport, "resolve", AsyncMock(return_value="8.8.8.8"))
+    try:
+        for host in hosts:
+            server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            server.socket = ctx.wrap_socket(server.socket, server_side=True)
+            server.hits = []
+            server.status = 200
+            servers[host] = server
+            Thread(target=server.serve_forever, daemon=True).start()
+        yield servers
+    finally:
+        for server in servers.values():
+            server.shutdown()
+            server.server_close()
+
+
+def test_real_https_reads(client, sessions, applications):
+    library = applications["library.invalid"]
+    book, secret = enable(client, sessions, "library.json", "library.invalid")
+    library.header, library.expected = "Authorization", "Bearer " + secret
+    library.body = b'{"title":"Fiction","internal":"hidden"}'
+    result = invoke(client, book, {"path.id": 7, "query.language": "en"})
+    assert result.status_code == 200 and result.json()["result"] == {"title": "Fiction"}
+    assert library.hits == [("/v1/books/7?language=en", True)]
+    rooms = applications["rooms.invalid"]
+    room, key = enable(client, sessions, "rooms.yaml", "rooms.invalid")
+    rooms.header, rooms.expected = "X-Building-Key", key
+    rooms.body = b'["A","B"]'
+    assert invoke(client, room, {"query.day": "2026-01-01"}).json()["result"] == ["A", "B"]
+    assert rooms.hits == [("/v1/availability?day=2026-01-01", True)]
+    for status in (302, 401, 429, 500, 200):
+        library.status = status
+        library.body = b"x" * 65537 if status == 200 else b""
+        result = invoke(client, book, {"path.id": 7})
+        assert result.status_code == (429 if status == 429 else 502)
+    assert len(library.hits) == 6

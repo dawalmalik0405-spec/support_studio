@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from data_connection.db import get_db
 from data_connection.db_models import Company
-from studio.models import ApiConnection
+from studio.models import ApiConnection, Tool
+from studio.tools.compile_v1 import definitions
 from studio.scope import workspace_for_request
 from .importer import normalize
 from .reader import InvalidSpec, MAX_BYTES
@@ -70,7 +71,7 @@ def storage(db: Session = Depends(get_db)):
         yield db
     except SQLAlchemyError:
         db.rollback()
-        raise HTTPException(503, "Saved APIs unavailable. Check database connectivity and migration 0002_api_hub.") from None
+        raise HTTPException(503, "Catalog unavailable. Check database connectivity and pending migrations.") from None
 
 
 def summary(row):
@@ -90,6 +91,7 @@ def save(data: tuple = Depends(parsed), db: Session = Depends(storage)):
                             fingerprint=fingerprint, definition=definition)
         db.add(row)
         db.flush()
+        db.add_all(Tool(**fields) for fields in definitions(company_id, row.id, definition))
     result = summary(row)
     db.commit()
     return result

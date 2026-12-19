@@ -1,0 +1,129 @@
+import asyncio
+import json
+import logging
+from time import monotonic
+from uuid import UUID, uuid4
+
+from anyio import from_thread
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from data_connection.secret_encryption import decrypt_secret
+from studio.api_hub.reader import decode
+from studio.api_hub.routes import storage, workspace
+from studio.models import ApiConnection, Tool, ToolCredential
+from studio.policy.reads import check_contract, destination, project, request_path
+from . import transport
+from .service import change, describe, owned
+
+router = APIRouter(prefix="/tools")
+logger = logging.getLogger(__name__)
+
+
+class Revision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision: int = Field(gt=0)
+
+
+class Edit(Revision):
+    name: str | None = Field(None, max_length=256)
+    description: str | None = Field(None, max_length=500)
+    credential: str | None = Field(None, pattern=r"^[!-~]*$", max_length=4096, repr=False)
+    enabled: bool | None = None
+
+
+class Trial(Revision):
+    arguments: dict[str, str | int | float | bool] = Field(max_length=64)
+
+
+def body(model):
+    async def parse(request: Request):
+        raw = bytearray()
+        try:
+            async with asyncio.timeout(8):
+                async for chunk in request.stream():
+                    if len(raw) + len(chunk) > 16384:
+                        raise HTTPException(413, "Tool input too large.")
+                    raw.extend(chunk)
+            data = decode(bytes(raw), "application/json")
+            serialized = json.dumps(data, ensure_ascii=False, allow_nan=False)
+            if "\\u0000" in serialized:
+                raise ValueError
+            serialized.encode()
+            return model.model_validate(data)
+        except (ValueError, RecursionError):
+            raise HTTPException(422, "Invalid tool fields.") from None
+        except TimeoutError:
+            raise HTTPException(408, "Request timed out.") from None
+    return parse
+
+
+@router.get("/catalog/{connection_id}")
+def catalog(connection_id: UUID, company: UUID = Depends(workspace), db: Session = Depends(storage)):
+    doc = db.scalar(select(ApiConnection.definition).where(ApiConnection.company_id == company,
+                                                          ApiConnection.id == connection_id))
+    if not doc:
+        raise HTTPException(404, "API not found.")
+    ops = {op["operationId"]: op for op in doc["operations"]}
+    rows = db.execute(select(Tool, ToolCredential).outerjoin(ToolCredential).where(
+        Tool.company_id == company, Tool.connection_id == connection_id, Tool.deleted.is_(False)
+    ).order_by(Tool.operation_id))
+    return [describe(t, doc, ops[t.operation_id], credential) for t, credential in rows]
+
+
+@router.patch("/{tool_id}")
+def edit(tool_id: UUID, company: UUID = Depends(workspace), update: Edit = Depends(body(Edit)),
+         db: Session = Depends(storage)):
+    return change(db, company, tool_id, update)
+
+
+@router.delete("/{tool_id}")
+def remove(tool_id: UUID, company: UUID = Depends(workspace), request: Revision = Depends(body(Revision)),
+           db: Session = Depends(storage)):
+    tool, _, _, credential = owned(db, company, tool_id, request.revision)
+    if credential:
+        db.delete(credential)
+    tool.deleted = True
+    tool.enabled = False
+    tool.approved_base = None
+    tool.revision += 1
+    db.commit()
+    return {"deleted": True}
+
+
+@router.post("/{tool_id}/test")
+def trial(tool_id: UUID, company: UUID = Depends(workspace), request: Trial = Depends(body(Trial)),
+          db: Session = Depends(storage)):
+    tool, doc, op, credential = owned(db, company, tool_id, request.revision)
+    if not tool.enabled:
+        raise HTTPException(403, "Enable this tool before testing.")
+    header, schema = check_contract(doc, op)
+    host, prefix = destination(tool.approved_base)
+    path = request_path(prefix, op, request.arguments)
+    secret = ""
+    if header:
+        try:
+            if not credential or credential.key_version != 1:
+                raise ValueError
+            secret = decrypt_secret(credential.ciphertext)
+        except Exception:
+            raise HTTPException(403, "Credential unavailable.") from None
+    started = monotonic()
+    trace_id = uuid4()
+    try:
+        raw = from_thread.run(transport.fetch, host, path, header, secret)
+        try:
+            output = project(decode(raw, "application/json"), schema)
+            serialized = json.dumps(output, ensure_ascii=False, allow_nan=False)
+            if len(serialized.encode()) > 32768 or (secret and json.dumps(secret)[1:-1] in serialized):
+                raise ValueError
+        except (ValueError, RecursionError, OverflowError):
+            raise HTTPException(502, "Response failed output validation.") from None
+    except HTTPException as exc:
+        logger.info("Tool test %s status=%d elapsed_ms=%d", trace_id, exc.status_code, (monotonic() - started) * 1000)
+        raise
+    elapsed = int((monotonic() - started) * 1000)
+    logger.info("Tool test %s status=200 elapsed_ms=%d", trace_id, elapsed)
+    return {"result": output, "elapsed_ms": elapsed, "trace_id": trace_id}

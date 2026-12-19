@@ -8,6 +8,8 @@ This plan separates implemented checks from future release gates. See [PROGRESS.
 
 ## Environments and evidence
 
+**T03 coverage** — `tests/test_tools.py` covers I03, X01 reads, X02, X03 reads and S01. Two ephemeral HTTPS servers receive authenticated requests with synthetic credentials. Test-only resolver and socket wiring direct the client to loopback using a temporary trusted certificate. Separate policy tests substitute DNS answers and record connection attempts without contacting public addresses. Chrome exercises switch on, switch off and confirmed deletion on an isolated database. Rehearse migration 0004 against a restored catalog and verify one disabled, unbound tool per operation and zero new credentials.
+
 The T02 ownership follow-up extends S01 and M01 with same-row updates, cross-workspace conflicts on create and update, legacy bootstrap, direct database uniqueness, mixed or missing phone metadata, signature rejection and single-phone mock dispatch. D01 also verifies that retired WhatsApp tables survive adoption. Durable replay handling and provider delivery remain separate gates.
 
 | Level | How to run after implementation | What it proves |

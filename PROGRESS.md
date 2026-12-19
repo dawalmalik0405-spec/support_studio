@@ -2,7 +2,7 @@
 
 **Baseline recorded 19 December 2026 · branch main · application revision a5095be**
 
-**Status** — T02 and the approved WhatsApp phone ownership repair are complete. The local database is at 0003 with the API catalog and one exclusive phone binding. No login or deployment was added.
+**Status** — T03 verified. The local database is at 0004 with three disabled tools for two saved API revisions. No local destination was approved. No login or deployment was added.
 
 [Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
 
@@ -10,14 +10,21 @@
 
 | State | Items |
 |---|---|
-| Verified complete | T00 audit, documentation setup, T01 safe execution baseline and T02 API Hub. |
-| In progress | None. The approved implementation boundary ends at T02. |
-| Next recommended | **T03** disabled tools and allowlisted reads. Two approved application targets still needed for live evidence. |
-| Pending P0 | T03–T09, T12–T15. Existing components still need their task-specific acceptance tests. |
+| Verified complete | T00 audit, T01 baseline, T02 API Hub, WhatsApp ownership repair and T03 tool controls and reads. |
+| In progress | None. The approved implementation boundary ends at T03. |
+| Next recommended | **T04** editable specialist agents and per-agent tool permissions. |
+| Pending P0 | T04–T09, T12–T15. Existing components still need their task-specific acceptance tests. |
 | Conditional P1 | T10 dependency suggestions and T11 cards/tables only after P0 is stable. |
 | Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
 
-**Planning budget** — T01 took about 13 minutes, T02 about 10 minutes and the approved ownership repair about 8 minutes including testing and rehearsal. About 34 h 15 min remain on a continuous 38-hour clock from T01, including gaps between tasks. Retain the conservative 18.75 P0 and 1.75 conditional P1 hours, breaks and four-hour buffer. Submission time is unconfirmed.
+**Planning budget** — T01 took about 13 minutes, T02 about 10 minutes, the ownership repair about 8 minutes and T03 about 10 minutes active and elapsed including verification. About 33 h 30 min remain on a continuous 38-hour clock from T01 including gaps. Remaining estimates are 16.25 P0 and 1.75 conditional P1 hours. Preserve breaks and the four-hour buffer. Submission time is unconfirmed.
+
+## T03 verification · 19 December 2026
+
+- Added the versioned compiler, application controls, operator approval CLI, encrypted tool credential references, read policy and TLS transport. Updated app registration, API Hub imports, ORM, migration 0004, frontend tools, requirements, fixtures, tests and operator guidance. Pinned already-installed h11 for direct TLS connections.
+- Two runs passed all 58 tests on disposable PostgreSQL with Chrome and a temporary Vite build. Lint passed. Chrome saved an import, reloaded, toggled a fixture-approved GET on and off, then confirmed deletion. Isolated test servers verified bearer and API-key GETs over TLS with path and query arguments. Test wiring supplied loopback sockets and synthetic DNS. Denials, timeouts, changed DNS answers, redirects, response validation, stale revisions and workspace isolation were checked. No external application, Meta, Google or hosted model was contacted.
+- Created a local encrypted backup in ignored `data/backups/`, restored it into a disposable cluster and rehearsed migration 0004. Applied the authorized migration to the local database after checking the catalog matched. Verified three disabled unbound tools, zero credentials and all managed table probes after commit. No application restart. Existing Google SDK support warning remains.
+- No third-party endpoint is authorized or verified. The samples are fictional. Per-agent permissions, write approvals and deployment network controls remain separate gates.
 
 ## WhatsApp ownership repair · 19 December 2026
 
@@ -70,7 +77,7 @@ No live Google or Meta API exchange, provider mutation, paid provisioning, exter
 | Offline retrieval and stale content | Unavailable files stayed searchable. Empty replacements reported success while old text remained. Repetition produced duplicate chunk IDs. A parent and nested root recorded only one membership. | T07 |
 | Knowledge isolation | Shared vector collection, global CLI, process-local caches and incomplete source connection binding. Blank-image OCR returned no text. | T07 |
 | WhatsApp routing | Exclusive phone ownership enforced and mixed batches rejected. Multi-workspace challenge selection, processing each change independently and durable replay protection remain open. | T09 |
-| Transport and logging | Local HTTP OAuth settings, process-local state, raw exception exposure and limited request budgets. No general policy or controlled HTTP executor. | T01, T03, T06, T12, T13 |
+| Transport and logging | T03 bounds tool GETs. Existing provider routes still need logging review and deployment egress restrictions remain open. | T06, T12, T13 |
 | Deployment | No container or CI configuration. Docker and Podman were not available on PATH. Fixed-port Windows model binaries require a hosting decision. | T01, T13 |
 
 ## Reuse and architecture decisions
@@ -83,7 +90,7 @@ No live Google or Meta API exchange, provider mutation, paid provisioning, exter
 
 ## External blockers and decisions
 
-1. **Scope** — T02 and its approved database repair are complete. T03 needs separate approval.
+1. **Scope** — T03 is complete. T04 needs separate approval.
 2. **Clock and capacity** are assumed. Confirm remaining elapsed time when starting. Drop conditional work before sacrificing release checks.
 3. **Two demo applications** need controlled, reachable API specifications and permission to run safe requests. Library catalog and facilities scheduling are proposed examples. Their availability has not been verified.
 4. **Provider acceptance** needs an approved Google test account, Meta test phone and recipient, callback and permission for live exchanges. Real deliveries and external effects need explicit authorization.
@@ -99,5 +106,6 @@ No live Google or Meta API exchange, provider mutation, paid provisioning, exter
 | 2026-12-19 | T01 | Verified isolated startup, readiness, scoped workspace bootstrap, additive migration baseline and tests. Updated operator guidance, architecture and verification plan. |
 | 2026-12-19 | T02 | Verified bounded OpenAPI upload, preview and isolated revision storage. Updated the migration, test plan and operator walkthrough. |
 | 2026-12-19 | T02 follow-up | Reconciled phone ownership and migrated the local database after restoration rehearsal. |
+| 2026-12-19 | T03 | Verified tool management, approved GETs on temporary HTTPS applications and local migration. |
 
 **After each implementation attempt** update this document and TASKS.md. Append task ID, date, actual elapsed and active hours, files changed, executed checks, observed results, evidence type, remaining blockers, next task and revised budget. Preserve failed or skipped results until superseded by a specific verified run. Record the commit only when authorized and created.

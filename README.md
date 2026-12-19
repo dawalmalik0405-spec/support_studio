@@ -110,7 +110,7 @@ Only for a **fresh, empty** database selected by your local configuration, run:
 python -m alembic upgrade head
 ```
 
-An existing seven-table installation can continue running without a stamp at this revision. Do not initialize it as a fresh database. For an authorized migration, first back up the database and rehearse on a disposable restored copy. Review the offline SQL with `python -m alembic upgrade head --sql`. Offline output is a fresh-install plan only. Never apply it to an existing database.
+Do not initialize an existing installation as a fresh database. For an authorized migration, first back up the database and rehearse on a disposable restored copy. Offline SQL is available through `python -m alembic upgrade 0003_whatsapp_phone --sql` for fresh-install review only. Revision 0004 needs an online connection to generate disabled tools from existing imports. Pause imports during upgrades.
 
 The online baseline checks schema compatibility and rejects partial installations, ambiguous bindings and mismatched ownership. Three known nullable legacy WhatsApp columns on agents are preserved. A verified existing schema still requires explicit consent. Only after review and authorization use `python -m alembic -x adopt_existing=true upgrade 0001_baseline` to record the revision. If it refuses, resolve the reported conflicts through a separately approved change. Never bypass checks with a blind stamp. Rolling back the application leaves the original tables in place.
 
@@ -147,6 +147,18 @@ The interactive API reference is at `/docs` on the API server. Open the dashboar
 4. For a negative test, change the OpenAPI version in a copy to `3.1.0`. Expect an error at `$.openapi` with no save. Use only sanitized specs. Names, URLs, constraints and enum values are visible to the workspace.
 
 To exercise saving without migrating your database, run `python -m pytest -q tests/test_api_hub.py` in the activated virtual environment.
+
+### Manage tools
+
+Revision `0004_tools` is required for new imports. On an authorized, backed-up 0003 installation, run `python -m alembic upgrade head` after rehearsal. Start the updated backend and open **API Hub**. Select a saved revision. Each operation starts with a tool switched off. Edit its name or description and save. Edits turn off the tool for review. **Delete** requires confirmation and permanently hides that tool from this revision, clears the binding and removes its encrypted credential. The imported specification and external application remain unchanged. Reimporting identical content reuses that revision.
+
+For an approved GET operation on a real HTTPS service, use the private backend terminal with the virtual environment active.
+
+1. Open **Edit** and copy the tool ID. Run `python -m studio.tools.approve`. Verify the operation and revision, enter the independently reviewed HTTPS base including any fixed path prefix, then confirm with `APPLY`. Never include credentials, a query string or the operation path. A blank base revokes approval. Any binding change clears the credential and disables the tool.
+2. Reopen the saved revision. For bearer or supported X-key authentication, use **Edit** to enter only the credential, without a bearer prefix. Save and turn on the switch. Anonymous GET tools need no credential.
+3. Click **Test**, enter the requested arguments, then **Run test**. The request reaches the approved service. Review the projected JSON and elapsed time. Turning the tool off blocks further tests. Agent grants are separate future work.
+
+The sample hosts are fictional. Leave them unapproved. Run `python -m pytest -q tests/test_tools.py` to try the two temporary HTTPS services with synthetic data. Only the test harness connects to those local sockets. Regular execution rejects local addresses.
 
 ### Isolated development checks
 

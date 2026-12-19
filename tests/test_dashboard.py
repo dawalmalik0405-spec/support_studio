@@ -14,6 +14,9 @@ import uvicorn
 
 import app as api
 from data_connection.db_models import Company
+from studio.models import Tool
+from studio.tools.service import bind, change
+from studio.tools.routes import Edit
 
 
 @pytest.mark.skipif(not os.getenv("STUDIO_TEST_CHROME"), reason="Set STUDIO_TEST_CHROME to run the browser smoke test")
@@ -47,11 +50,12 @@ const observer = new MutationObserver(() => {
   const input = document.querySelector('.api-hub input');
   const save = document.querySelector('.api-hub .button-primary');
   const row = document.querySelector('.hub-record');
+  const toggle = document.querySelector('[aria-label="Enable getBook"]');
   if (!step && nav) {
     step++;
     nav.click();
   } else if (step === 1 && input && row) {
-    step = 3;
+    step = 4;
     row.click();
   } else if (step === 1 && input && !sessionStorage.getItem('uploaded')) {
     step++;
@@ -62,6 +66,21 @@ const observer = new MutationObserver(() => {
   } else if (step === 2 && save && !save.disabled) {
     step++;
     save.click();
+  } else if (step === 4 && toggle && !toggle.disabled) {
+    step++;
+    toggle.click();
+  } else if (step === 5 && toggle?.getAttribute('aria-checked') === 'true' && !toggle.disabled) {
+    step++;
+    toggle.click();
+  } else if (step === 6 && toggle?.getAttribute('aria-checked') === 'false' && !toggle.disabled) {
+    step++;
+    toggle.closest('.tool-row').querySelector('.remove-tool').click();
+  } else if (step === 7 && toggle) {
+    const confirm = toggle.closest('.tool-row').querySelectorAll('.remove-tool')[1];
+    if (confirm) {
+      step++;
+      confirm.click();
+    }
   }
 });
 observer.observe(document, {childList: true, subtree: true, attributes: true});
@@ -103,6 +122,10 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                     page.write_text(page.read_text(encoding="utf-8").replace(
                         "</body>", '<script src="/assets/check.js"></script></body>'), encoding="utf-8")
                 if run == 2:
+                    with sessions() as db:
+                        tool = db.scalar(select(Tool).where(Tool.operation_id == "getBook"))
+                        bind(db, tool.company_id, tool.id, 1, "https://library.invalid")
+                        change(db, tool.company_id, tool.id, Edit(revision=2, credential="fixture"))
                     script = output / "assets/check.js"
                     script.write_text("sessionStorage.setItem('uploaded','1');\n" + script.read_text(), encoding="utf-8")
                 result = subprocess.run([
@@ -120,8 +143,13 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                     assert seen.count(("/api-hub/imports", 200)) == (2 if run == 1 else 1)
                     if run == 1:
                         assert ("/api-hub/preview", 200) in seen
+                        assert result.stdout.count(b'role="switch"') == 2
                     else:
                         assert any(path.startswith("/api-hub/imports/") and code == 200 for path, code in seen)
+                        assert result.stdout.count(b'role="switch"') == 1
+                        with sessions() as db:
+                            removed = db.scalar(select(Tool).where(Tool.operation_id == "getBook"))
+                            assert removed.deleted and not removed.enabled and removed.revision == 6
                 assert seen[0] == ("/workspace/bootstrap", 200)
                 assert seen.count(seen[0]) == 1
                 assert {("/agents", 200), ("/google/status", 200), ("/whatsapp/config", 200)} <= set(seen)

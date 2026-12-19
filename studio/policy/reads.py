@@ -1,0 +1,136 @@
+"""Only an operator-approved GET template can be executed."""
+from datetime import date
+import ipaddress
+import math
+import re
+from urllib.parse import quote, urlencode, urlsplit
+
+from fastapi import HTTPException
+
+
+def destination(base):
+    if not base or not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::443)?(?:/[\w~-]+)*/?", base, re.ASCII):
+        raise HTTPException(403, "An approved HTTPS destination is required.")
+    url = urlsplit(base)
+    host = url.hostname
+    if (len(host) > 253 or "." not in host or not host.split(".")[-1].isalpha()
+            or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                   for label in host.split("."))):
+        raise HTTPException(403, "Invalid destination.")
+    return host, url.path.rstrip("/")
+
+
+def public_address(address):
+    ip = ipaddress.ip_address(address)
+    if (not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_loopback or ip.is_link_local
+            or ip.is_private or ip.is_unspecified or "%" in address
+            or (ip.version == 6 and (ip.ipv4_mapped or ip.sixtofour or ip.teredo
+                                     or ip in ipaddress.ip_network("64:ff9b::/96")))):
+        raise HTTPException(403, "Destination address denied.")
+    return str(ip)
+
+
+def credential_header(doc, op):
+    security = op["security"]
+    if not security or security == [{}]:
+        return ""
+    if len(security) == len(security[0]) == 1:
+        scheme = doc["securitySchemes"][next(iter(security[0]))]
+        if scheme.get("scheme") == "bearer":
+            return "Authorization"
+        if scheme.get("in") == "header" and re.fullmatch(r"X-[\w-]{1,60}", scheme["name"], re.ASCII | re.I):
+            name = scheme["name"]
+            if name.lower().endswith(("-key", "-token")):
+                return name
+    raise HTTPException(403, "Unsupported credential scheme.")
+
+
+def supported_schema(s):
+    if "pattern" in s or s.get("format") not in (None, "date", "int32", "int64", "float", "double"):
+        return False
+    if s["type"] == "object":
+        return bool(s["properties"]) and all(supported_schema(v) for v in s["properties"].values())
+    if s["type"] == "array":
+        return not s.get("uniqueItems") and supported_schema(s["items"])
+    return True
+
+
+def check_contract(doc, op):
+    if op["method"] != "GET" or op["requestBody"] or op["deprecated"]:
+        raise HTTPException(403, "Only active GET operations without bodies are supported.")
+    if ("//" in op["path"] or not op["path"].isascii()
+            or any(p in (".", "..") for p in op["path"].split("/"))):
+        raise HTTPException(403, "Unsafe path template.")
+    if len(op["parameters"]) > 64:
+        raise HTTPException(403, "Too many input parameters.")
+    for p in op["parameters"]:
+        if (p["in"] not in ("path", "query") or p["schema"]["type"] in ("object", "array")
+                or not supported_schema(p["schema"]) or p["schema"].get("nullable")
+                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", p["name"])):
+            raise HTTPException(403, "Unsupported parameter contract.")
+    output = op["responses"].get("200", {}).get("content", {}).get("application/json", {}).get("schema")
+    if not output or not supported_schema(output):
+        raise HTTPException(403, "A supported JSON 200 response contract is required.")
+    return credential_header(doc, op), output
+
+
+def project(value, schema):
+    """Validate recursively and return only declared readable fields."""
+    if value is None and schema.get("nullable"):
+        return None
+    kind = schema["type"]
+    types = {"string": (str,), "integer": (int,), "number": (int, float), "boolean": (bool,),
+             "object": (dict,), "array": (list,)}
+    if type(value) not in types[kind] or ("enum" in schema and not any(
+            type(v) is type(value) and v == value for v in schema["enum"])):
+        raise ValueError
+    if kind == "string":
+        if not schema.get("minLength", 0) <= len(value) <= min(4096, schema.get("maxLength", 4096)):
+            raise ValueError
+        if schema.get("format") == "date" and date.fromisoformat(value).isoformat() != value:
+            raise ValueError
+    elif kind in ("number", "integer"):
+        if not math.isfinite(value) or not schema.get("minimum", value) <= value <= schema.get("maximum", value):
+            raise ValueError
+        bits = {"int32": 32, "int64": 64}.get(schema.get("format"))
+        if bits and not -(2 ** (bits - 1)) <= value < 2 ** (bits - 1):
+            raise ValueError
+    elif kind == "array":
+        if not schema.get("minItems", 0) <= len(value) <= min(100, schema.get("maxItems", 100)):
+            raise ValueError
+        return [project(item, schema["items"]) for item in value]
+    elif kind == "object":
+        props = schema["properties"]
+        if schema.get("additionalProperties") is False and value.keys() - props.keys():
+            raise ValueError
+        if any(k not in value and not props[k].get("writeOnly") for k in schema["required"]):
+            raise ValueError
+        return {k: project(value[k], s) for k, s in props.items() if k in value and not s.get("writeOnly")}
+    return value
+
+
+def request_path(prefix, op, arguments):
+    path = op["path"]
+    query = {}
+    try:
+        remaining = dict(arguments)
+        for p in op["parameters"]:
+            key = p["in"] + "." + p["name"]
+            if not p["required"] and key not in remaining:
+                continue
+            value = project(remaining.pop(key), p["schema"])
+            raw = str(value).lower() if type(value) is bool else str(value)
+            if len(raw) > 512 or not raw.isprintable() or "://" in raw:
+                raise ValueError
+            if p["in"] == "path":
+                if not re.fullmatch(r"[\w.~-]+", raw, re.ASCII) or raw in (".", ".."):
+                    raise ValueError
+                path = path.replace("{" + p["name"] + "}", quote(raw, safe=""))
+            else:
+                query[p["name"]] = raw
+        target = prefix + path + ("?" + urlencode(query) if query else "")
+        if remaining or len(target) > 2048 or any(v in (".", "..") for v in target.split("?")[0].split("/")):
+            raise ValueError
+        return target
+    except (KeyError, ValueError, OverflowError):
+        raise HTTPException(422, "Arguments do not match the operation contract.") from None
