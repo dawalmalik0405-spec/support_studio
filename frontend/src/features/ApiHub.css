@@ -40,4 +40,9 @@
 .api-connection form { padding: 0; background: transparent; }
 .api-connection form button { margin-right: 8px; }
 .api-connection form button[type=button] { background: white; color: var(--green); }
+.api-hub .delete-api { color: #922e20; background: #fff4ef; border: 1px solid #efd3ca; }
+.api-hub .delete-api:hover { background: #ffe7de; }
+.delete-api-confirm { margin: 12px 0 20px; border: 1px solid #efd3ca; border-radius: 10px; padding: 16px; }
+.delete-api-confirm .delete-api { margin-left: 8px; background: #a33423; color: white; }
+.delete-api-confirm .delete-api:hover { background: #862618; }
 .hub-grid .tool-note { color: #84550b; margin: 8px 0 0; }

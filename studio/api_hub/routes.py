@@ -4,13 +4,13 @@ import json
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from data_connection.db import get_db
 from data_connection.db_models import Company
-from studio.models import ApiConnection, Tool
+from studio.models import ApiConnection, Tool, ToolCredential
 from studio.tools.compile_v1 import definitions
 from studio.scope import workspace_for_request
 from .importer import normalize
@@ -112,3 +112,23 @@ def detail(record_id: UUID, company_id: UUID = Depends(workspace), db: Session =
     if row is None:
         raise HTTPException(404, "API revision not found.")
     return row.definition
+
+
+@router.delete("/imports/{record_id}")
+def delete_revision(record_id: UUID, company_id: UUID = Depends(workspace), db: Session = Depends(storage)):
+    # Serialize with imports and wait for any in-flight tool operations.
+    db.execute(select(Company.id).where(Company.id == company_id).with_for_update())
+    revision = db.scalar(select(ApiConnection).where(
+        ApiConnection.company_id == company_id, ApiConnection.id == record_id
+    ).with_for_update())
+    if revision is None:
+        raise HTTPException(404, "API revision not found.")
+
+    scope = (Tool.company_id == company_id, Tool.connection_id == record_id)
+    ids = db.scalars(select(Tool.id).where(*scope).order_by(Tool.id).with_for_update()).all()
+    db.execute(delete(ToolCredential).where(
+        ToolCredential.company_id == company_id, ToolCredential.tool_id.in_(ids)))
+    db.execute(delete(Tool).where(*scope))
+    db.delete(revision)
+    db.commit()
+    return {"deleted": True}

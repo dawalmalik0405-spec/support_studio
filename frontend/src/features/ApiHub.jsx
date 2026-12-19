@@ -4,8 +4,8 @@ import Tools from "./Tools";
 
 const base = import.meta.env.VITE_API_BASE_URL + "/api-hub/";
 
-async function request(path, file, signal) {
-  const options = { credentials: "include", signal };
+async function request(path, file, signal, method = "GET") {
+  const options = { credentials: "include", signal, method };
   if (file) {
     if (file.size > 262144) throw new Error("Maximum file size is 256 KiB.");
     if (!/\.(json|ya?ml)$/i.test(file.name)) throw new Error("Choose a JSON or YAML file.");
@@ -56,6 +56,8 @@ export default function ApiHub() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [current, setCurrent] = useState(null);
+  const [confirming, setConfirming] = useState(false);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -67,6 +69,8 @@ export default function ApiHub() {
   }, []);
 
   async function open(file, record) {
+    setConfirming(false);
+    setNotice("");
     setBusy(true);
     setError("");
     setCurrent(null);
@@ -90,6 +94,23 @@ export default function ApiHub() {
     } catch (err) {
       setError(err.message);
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteRevision() {
+    const { id, title, revision } = current.record;
+    setBusy(true);
+    setError("");
+    try {
+      await request("imports/" + id, null, undefined, "DELETE");
+      setRecords(rows => rows.filter(row => row.id !== id));
+      setCurrent(null);
+      setNotice("Deleted " + title + " · Revision " + revision);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setConfirming(false);
       setBusy(false);
     }
   }
@@ -125,9 +146,19 @@ export default function ApiHub() {
           <div className="eyebrow" role="status">{busy ? "Working…" : current?.record
             ? "Saved · Revision " + current.record.revision : "Operation preview"}</div>
           {current?.file && <button className="button button-primary" disabled={busy || loading || !!storageError} onClick={save}>Save API</button>}
+          {current?.record && !confirming && <button className="button delete-api" disabled={busy}
+            onClick={() => setConfirming(true)}>Delete API revision</button>}
         </div>
+        {confirming && <section className="delete-api-confirm" aria-label="Confirm API deletion">
+          <strong>Delete {current.record.title} · Revision {current.record.revision}?</strong>
+          <p>This permanently removes this saved specification, its tools and their credentials.
+            Other revisions, the original file and the external service stay unchanged.</p>
+          <button className="button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
+          <button className="button delete-api" disabled={busy} onClick={deleteRevision}>Confirm deletion</button>
+        </section>}
+        {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
-        {current?.record && <Tools key={current.record.id} record={current.record} spec={current.spec} />}
+        {current?.record && <div inert={confirming}><Tools key={current.record.id} record={current.record} spec={current.spec} /></div>}
         {current ? <Preview spec={current.spec} /> : !error && !busy &&
           <p>Choose a file or saved revision to inspect its parameters, request bodies and responses.</p>}
       </article>

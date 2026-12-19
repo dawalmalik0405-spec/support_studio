@@ -8,6 +8,8 @@ This plan separates implemented checks from future release gates. See [PROGRESS.
 
 ## Environments and evidence
 
+**Saved API deletion** — Chrome cancels and then confirms deletion and checks the empty catalog. The integration test covers absent sessions, foreign workspaces, invalid origins, credential and hidden-tool removal, retaining another revision and reimporting with new disabled tools.
+
 **T03 dashboard follow-up** — Verify multi-tool connection, rejected foreign sessions, origins, unsafe DNS and stale snapshots, credential removal on server change, and disconnect. Chrome connects via the form and tests a switched-off GET with a mocked transport before toggling and deleting. The HTTPS integration test independently confirms a real GET over the test socket while the switch remains off.
 
 **T03 coverage** — `tests/test_tools.py` covers I03, X01 reads, X02, X03 reads and S01. Two ephemeral HTTPS servers receive authenticated requests with synthetic credentials. Test-only resolver and socket wiring direct the client to loopback using a temporary trusted certificate. Separate policy tests substitute DNS answers and record connection attempts without contacting public addresses. Chrome exercises switch on, switch off and confirmed deletion on an isolated database. Rehearse migration 0004 against a restored catalog and verify one disabled, unbound tool per operation and zero new credentials.

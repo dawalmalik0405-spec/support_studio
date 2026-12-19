@@ -112,6 +112,34 @@ def invoke(client, row, args):
     return client.post(url(row) + "/test", json={"revision": row["revision"], "arguments": args})
 
 
+def test_delete_saved_revision(client, client_factory, sessions):
+    row, _ = enable(client, sessions, "library.json", "library.invalid")
+    catalog = save(client)
+    target = "/api-hub/imports/" + catalog.split("/")[-1]
+    write = next(t for t in client.get(catalog).json() if t["operation_id"] == "editBook")
+    assert client.request("DELETE", url(write), json={"revision": 1}).status_code == 200
+    second = json.loads((EXAMPLES / "library.json").read_bytes())
+    second["info"]["version"] = "2.0"
+    retained = client.post("/api-hub/imports", json=second).json()
+    other = client_factory()
+    assert other.delete(target).status_code == 401
+    foreign = save(other)
+    assert other.delete(target).status_code == 404
+    assert client.delete(target, headers={"Origin": "https://other.invalid"}).status_code == 403
+    assert read(client, catalog)["credential_saved"]
+    assert client.delete(target).status_code == 200
+    assert client.delete(target).status_code == client.get(target).status_code == 404
+    assert client.get(catalog).status_code == invoke(client, row, {"path.id": 1}).status_code == 404
+    assert client.get("/api-hub/imports").json() == [retained]
+    assert len(other.get(foreign).json()) == 2
+    with sessions() as db:
+        assert db.get(ToolCredential, UUID(row["id"])) is None
+        assert db.get(Tool, UUID(write["id"])) is None
+        assert db.get(Tool, UUID(row["id"])) is None
+    fresh = read(client, save(client))
+    assert fresh["id"] != row["id"] and not fresh["enabled"] and not fresh["credential_saved"]
+
+
 def test_argument_denials_and_output(client, sessions, monkeypatch):
     row, secret = enable(client, sessions, "library.json", "library.invalid")
     fetch = AsyncMock()

@@ -62,8 +62,20 @@ const observer = new MutationObserver(() => {
     step++;
     nav.click();
   } else if (step === 1 && input && row) {
-    step = 4;
+    step = sessionStorage.getItem('removeRevision') ? 20 : 4;
     row.click();
+  } else if (step === 20 && document.querySelector('.delete-api')) {
+    step++;
+    document.querySelector('.delete-api').click();
+  } else if (step === 21 && document.querySelector('.delete-api-confirm')) {
+    step++;
+    document.querySelector('.delete-api-confirm button').click();
+  } else if (step === 22 && document.querySelector('.dashboard-panel-heading .delete-api')) {
+    step++;
+    document.querySelector('.dashboard-panel-heading .delete-api').click();
+  } else if (step === 23 && document.querySelector('.delete-api-confirm .delete-api')) {
+    step++;
+    document.querySelector('.delete-api-confirm .delete-api').click();
   } else if (step === 1 && input && !sessionStorage.getItem('uploaded')) {
     step++;
     const transfer = new DataTransfer();
@@ -137,13 +149,15 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                 time.sleep(0.05)
             assert server.started
             profile = tmp_path / "browser"
-            for run in range(3):
+            for run in range(4):
                 if run == 1:
                     page.write_text(page.read_text(encoding="utf-8").replace(
                         "</body>", '<script src="/assets/check.js"></script></body>'), encoding="utf-8")
                 if run == 2:
                     script = output / "assets/check.js"
                     script.write_text("sessionStorage.setItem('uploaded','1');\n" + script.read_text(), encoding="utf-8")
+                if run == 3:
+                    script.write_text("sessionStorage.setItem('removeRevision','1');\n" + script.read_text(), encoding="utf-8")
                 result = subprocess.run([
                     os.environ["STUDIO_TEST_CHROME"], "--headless", "--no-first-run",
                     f"--user-data-dir={profile}", "--disable-background-networking",
@@ -153,6 +167,10 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                 ], capture_output=True, check=True, timeout=40)
                 if run == 0:
                     assert b"Your support workspace" in result.stdout
+                elif run == 3:
+                    assert b"Deleted Library" in result.stdout and b"No saved APIs" in result.stdout
+                    assert b"getBook" not in result.stdout
+                    assert sum(path.startswith("/api-hub/imports/") and code == 200 for path, code in seen) == 2
                 else:
                     assert b"Saved " in result.stdout and b"Revision 1" in result.stdout
                     assert b"getBook" in result.stdout and b"editBook" in result.stdout

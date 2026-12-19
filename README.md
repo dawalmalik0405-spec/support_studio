@@ -148,6 +148,10 @@ The interactive API reference is at `/docs` on the API server. Open the dashboar
 
 To exercise saving without migrating your database, run `python -m pytest -q tests/test_api_hub.py` in the activated virtual environment.
 
+### Delete a saved OpenAPI revision
+
+In **API Hub**, select the title and revision under **Saved revisions**. Choose **Delete API revision**, check the title and revision number, then choose **Confirm deletion** or **Cancel**. Confirmation permanently removes the saved specification, its tools and their stored credentials. Other revisions, your original file and the external service remain unchanged. Saving the file again creates fresh disabled tools without credentials.
+
 ### Manage tools
 
 Revision `0004_tools` is required for new imports. On an authorized, backed-up 0003 installation, run `python -m alembic upgrade head` after rehearsal. Start the updated backend and open **API Hub**. Select a saved revision. Each operation starts with a tool switched off. Edit its name or description and save. Edits turn off the tool for review. **Delete** requires confirmation and permanently hides that tool from this revision, clears the binding and removes its encrypted credential. The imported specification and external application remain unchanged. Reimporting identical content reuses that revision.

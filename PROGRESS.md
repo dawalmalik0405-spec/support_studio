@@ -19,6 +19,12 @@
 
 **Planning budget** — T01 took about 13 minutes, T02 about 10 minutes, the ownership repair about 8 minutes and T03 about 10 minutes active and elapsed including verification. About 33 h 30 min remain on a continuous 38-hour clock from T01 including gaps. Remaining estimates are 16.25 P0 and 1.75 conditional P1 hours. Preserve breaks and the four-hour buffer. Submission time is unconfirmed.
 
+## Saved API deletion · 19 December 2026
+
+- Added a confirmed, revision-specific delete action in ApiHub JSX/CSS and a transactional endpoint in `studio/api_hub/routes.py`. Updated the dashboard and tool tests and project documentation. No schema migration or changes to operator data.
+- All 60 tests passed on disposable PostgreSQL with headless Chrome and a temporary Vite build. Frontend lint passed. Verified cancel, delete, workspace isolation, credential cleanup and reimport. The existing Google SDK support warning remains.
+- About 3 minutes active and elapsed. Approximately 32 h 50 min remain on the assumed continuous 38-hour clock including gaps. T04 remains next pending approval.
+
 ## T03 dashboard follow-up · 19 December 2026
 
 - Added one-time connection and disconnect in `frontend/src/features/Tools.jsx` and `ApiHub.css`, with atomic workspace-scoped binding in `studio/tools/routes.py` and `service.py`. Dashboard GET testing works while the switch remains off. No schema, local data or provider changes.
