@@ -1,0 +1,21 @@
+[Unit]
+Description=Support Studio Qwen embeddings (private CPU)
+After=local-fs.target
+[Service]
+DynamicUser=yes
+SupplementaryGroups=support_studio
+WorkingDirectory=/opt/studio-llama-b13548
+ExecStart=/opt/studio-llama-b13548/llama-server -m /var/lib/support-studio/models/Qwen3-Embedding-0.6B-Q8_0.gguf --alias Qwen3-Embedding-0.6B-Q8_0.gguf --host 127.0.0.1 --port 8081 -t 2 -tb 2 -np 1 -c 8192 --embedding --pooling last -b 8192 -ub 8192 --no-webui --log-disable
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=/var/lib/support-studio/rag /run/postgresql
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,35 @@
+[Unit]
+Description=Support Studio private FastAPI
+After=postgresql@18-main.service studio-chat.service studio-embed.service
+Wants=postgresql@18-main.service studio-chat.service studio-embed.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+User=support_studio
+Group=support_studio
+WorkingDirectory=/opt/support-studio/app
+EnvironmentFile=/etc/support-studio/backend.env
+Environment=DATABASE_URI=postgresql+psycopg:///supportstudio
+Environment=STUDIO_RAG_ROOT=/var/lib/support-studio/rag
+Environment=STUDIO_MODEL_MODE=service
+Environment=ANONYMIZED_TELEMETRY=False
+Environment=PYTHON_DOTENV_DISABLED=1
+Environment=OMP_NUM_THREADS=1
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=TIKTOKEN_CACHE_DIR=/opt/support-studio/tokenizer
+ExecStartPre=/opt/support-studio/venv/bin/python -m studio.storage_check
+ExecStart=/opt/support-studio/venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers --no-access-log
+Restart=on-failure
+RestartSec=10
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/support-studio/rag
+IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128
+
+[Install]
+WantedBy=multi-user.target

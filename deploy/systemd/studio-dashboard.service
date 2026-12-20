@@ -1,0 +1,22 @@
+[Unit]
+Description=Support Studio private dashboard
+After=studio-api.service
+Wants=studio-api.service
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/support-studio/dashboard
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/support-studio/venv/bin/python -m uvicorn dashboard:app --host 127.0.0.1 --port 5173 --no-proxy-headers --no-access-log
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+IPAddressDeny=any
+IPAddressAllow=localhost
+InaccessiblePaths=/var/lib/support-studio /run/postgresql /etc/support-studio
+
+[Install]
+WantedBy=multi-user.target

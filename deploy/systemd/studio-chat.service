@@ -1,0 +1,21 @@
+[Unit]
+Description=Support Studio Qwen chat (private CPU)
+After=local-fs.target
+[Service]
+DynamicUser=yes
+SupplementaryGroups=support_studio
+WorkingDirectory=/opt/studio-llama-b13548
+ExecStart=/opt/studio-llama-b13548/llama-server -m /var/lib/support-studio/models/Qwen3-4B-Q4_K_M.gguf --alias Qwen3-4B-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -t 2 -tb 2 -np 1 -c 8192 --reasoning off --jinja --no-webui --log-disable
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=/var/lib/support-studio/rag /run/postgresql
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+[Install]
+WantedBy=multi-user.target

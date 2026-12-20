@@ -1,0 +1,127 @@
+.app-shell {
+  --rail: 220px;
+  --ink: #132c28;
+  --green: #11694f;
+  --green-dark: #0e513f;
+  --green-soft: #e6f5ed;
+  --line: #dce6e1;
+  background: #f4f7f5;
+  color: var(--ink);
+  padding-left: var(--rail);
+}
+.app-shell :focus-visible { outline: 3px solid #39ad93; outline-offset: 3px }
+.app-shell .topbar {
+  position: fixed; inset: 0 auto 0 0; z-index: 5;
+  width: var(--rail); height: 100dvh; padding: 30px 16px 20px;
+  background: #102f2a; color: white; border: none;
+  flex-flow: column nowrap; align-items: stretch; gap: 34px;
+}
+.topbar .brand { color: white; margin-inline: 7px; font-size: 19px }
+.topbar .brand-light { color: #a9cfbe }
+.topbar .brand-mark { background: #b4f1c8; color: #103d31 }
+.app-shell .topbar .main-nav { height: auto; display: flex; flex-direction: column; gap: 5px; overflow: auto }
+.topbar .nav-link {
+  display: flex; align-items: center; gap: 12px; padding: 13px;
+  border-radius: 9px; color: #c6dcd4; font-size: 14px; white-space: nowrap;
+}
+.topbar .nav-link:hover { background: #21463e; color: white }
+.topbar .nav-link.active { background: #d4f5df; color: #123f34 }
+.topbar .nav-link.active::after { display: none }
+.topbar .topbar-status { margin: auto 0 0; padding: 18px 10px 0; border-top: 1px solid #ffffff26; color: #cee4d9 }
+.topbar .status-dot.online { background: #7be2ae; box-shadow: 0 0 0 4px #ffffff12 }
+.app-shell .main-content { width: min(1260px, calc(100% - 6vw)); padding-top: clamp(24px, 3vw, 44px) }
+.main-content .dashboard-hero {
+  background: radial-gradient(ellipse at 105% -20%, #418869, transparent 58%), #154e40;
+  border: none; border-radius: 18px; padding: clamp(22px, 3vw, 38px);
+  align-items: center; flex-wrap: wrap; margin-bottom: 18px;
+}
+.dashboard-hero > div:first-child { flex: 1 1 360px }
+.dashboard-hero .eyebrow { color: #ace8bf; letter-spacing: 2px }
+.dashboard-hero h1 { color: white; font-size: clamp(27px, 3vw, 40px) }
+.dashboard-hero p { color: #d3e9df; font-size: 14px; max-width: 480px }
+.dashboard-hero .button-primary { background: #b4f1c8; color: #123d30 }
+.dashboard-hero .button-secondary { color: white; background: transparent; border-color: #ffffff66 }
+.dashboard-hero .button:hover:not(:disabled) { background: white; color: var(--green-dark) }
+.main-content :is(.dashboard-panel,.dashboard-stat,.setup-card,.agent-workspace) {
+  border-radius: 15px; border-color: var(--line); box-shadow: 0 3px 8px #103b2b05;
+}
+.dashboard-stat { padding: 19px; align-items: center }
+.dashboard-stat strong { font-size: clamp(16px, 1.5vw, 21px); letter-spacing: -.5px }
+.dashboard-stat small,.dashboard-stat span:last-child,.dashboard-action small,
+.dashboard-agent-copy span,.dashboard-spotlight-main p,.dashboard-spotlight-footer,
+.dashboard-agent-sources,.checklist-step p,.agent-option-copy small,.sidebar-footnote,
+.chat-agent-info p,.configuration-chip,.connection-pill,.checklist-count { color: #546b62; font-size: 12px }
+.main-content :is(.dashboard-panel-heading,.dashboard-action,.dashboard-agent-row) { padding: 14px 20px }
+.main-content .dashboard-agent-list { align-content: start }
+.dashboard-panel h2,.setup-card h2 { font-size: 18px; letter-spacing: -.45px }
+.dashboard-panel :is(.dashboard-agent-copy,.dashboard-action,.dashboard-spotlight-main,.checklist-step) strong,
+.chat-header h2,.agent-option-copy strong { color: var(--ink); font-size: 14px }
+.dashboard-panel .text-button,.main-content .button,.main-content .agent-form label { font-size: 13px }
+.dashboard-panel .dashboard-action:hover,.dashboard-agent-row:hover { background: #f4faf7 }
+.main-content .agent-state,.runtime-step {
+  width: fit-content; padding: 5px 10px; font-size: 12px; font-weight: 600;
+  border-radius: 12px; background: #fff3de; color: #854914; text-transform: capitalize;
+}
+.agent-state[data-status=published],.runtime-step[data-status=success] { background: #e3f5ea; color: #126446 }
+.page-heading p { max-width: 68ch; color: #52675f; font-size: 14px; line-height: 1.55 }
+.page-heading .eyebrow,.dashboard-panel .eyebrow { color: #38715d }
+.main-content .agent-form :is(input:not([type=checkbox]),textarea,select) { font-size: 14px }
+.main-content .agent-form :is(input,textarea,select):focus { border-color: #258369 }
+.main-content .agent-option { padding: 13px 10px }
+.main-content .chat-panel { height: clamp(530px, 71dvh, 890px); min-height: 0 }
+.main-content .agent-workspace { min-height: 0 }
+.chat-messages { background: #fafcfb }
+.main-content .message-bubble { font-size: 15px; line-height: 1.6; overflow-wrap: anywhere }
+.main-content .chat-welcome p,.main-content .chat-composer textarea { font-size: 14px }
+.main-content .whatsapp-layout { grid-template-columns: minmax(0, 780px) }
+.phone-visibility { justify-self: start; margin-top: -6px }
+.disconnect-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; border-top: 1px solid var(--line); padding: 20px }
+.disconnect-row small { max-width: 38ch; color: #586863 }
+.disconnect-row .button { color: #a23020; border-color: #e6bcb4 }
+.knowledge-card .drive-connected { flex-wrap: wrap; font-size: 13px }
+.drive-connected .button.drive-disconnect { color: #a23020; background: white; border: 1px solid #e6bcb4; padding: 7px 10px }
+.drive-connected .button.drive-disconnect:hover { background: #fff3ef }
+.main-content .review-notice { padding: 12px; border-radius: 8px; background: #fff3d8; color: #734417; font-size: 14px }
+.tool-panel .tool-line > div { min-width: 0 }
+.tool-panel .tool-row:has([role=switch][aria-checked=true]) { border-color: #97d4b6 }
+.method-tag { display: inline-block; font: 700 11px monospace; padding: 4px 7px; border-radius: 5px; background: #fff1d6; color: #885100 }
+.method-tag[data-method=GET] { background: #def5e9; color: #135c44 }
+.method-tag[data-method=DELETE] { background: #ffe7df; color: #982e1c }
+.method-tag:is([data-method=PUT],[data-method=PATCH]) { background: #e6eeff; color: #294f9c }
+.web-setup .web-row input[role=switch]:checked { background: var(--green) }
+.web-grid .setup-card,.studio-grid .setup-card,.hub-grid .setup-card { min-width: 0 }
+@media (max-width: 1200px) {
+  .app-shell { --rail: 196px }
+  .dashboard-stat { padding: 14px; gap: 9px }
+  .dashboard-stat-icon { display: none }
+  .dashboard-agent-row { flex-wrap: wrap }
+  .dashboard-agent-copy { flex-basis: 110px }
+}
+@media (max-width: 1050px) {
+  .app-shell { padding-left: 0 }
+  .app-shell .topbar { position: static; width: 100%; height: auto; flex: none; flex-flow: row wrap; align-items: center; padding: 14px 16px 10px; gap: 12px }
+  .app-shell .topbar .main-nav { width: 100%; order: 3; flex-direction: row; justify-content: start; scrollbar-width: thin; scrollbar-color: #639e8c transparent }
+  .topbar .nav-link { padding: 10px; font-size: 13px; gap: 7px }
+  .topbar .topbar-status { border: 0; padding: 0; margin: 0 4px 0 auto; font-size: 12px }
+  .main-content .dashboard-stats { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .dashboard-stat-icon { display: grid }
+}
+@media (max-width: 680px) {
+  .app-shell .topbar .main-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px }
+  .topbar .nav-link { font-size: 11px; padding: 7px 0; gap: 4px; flex-direction: column }
+  .topbar .nav-link svg { height: 16px }
+  .app-shell .main-content { width: calc(100% - 28px) }
+  .topbar .brand { font-size: 16px; margin: 0 }
+  .topbar .topbar-status { font-size: 11px }
+  .main-content .dashboard-hero > div:first-child { flex: auto }
+  .dashboard-stat-icon,.configuration-chip { display: none }
+  .dashboard-status-dot { right: 10px; top: 12px }
+  .main-content .dashboard-agent-row { padding: 14px; gap: 8px }
+  .dashboard-agent-copy { flex-basis: 45% }
+  .main-content .dashboard-agent-sources { margin-left: 0 }
+  .main-content .page-heading { flex-flow: column; align-items: start }
+  .main-content .agent-workspace,.main-content .setup-grid { grid-template-columns: minmax(0,1fr) }
+  .agent-sidebar,.chat-agent-info > div,.setup-grid > * { min-width: 0 }
+  .main-content .studio .agent-form,.web-grid .setup-card { padding: 16px }
+  .dashboard-hero-actions .button { padding-inline: 10px; white-space: nowrap }
+}
