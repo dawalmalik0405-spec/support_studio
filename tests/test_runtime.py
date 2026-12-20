@@ -244,3 +244,29 @@ def test_real_model_knowledge_choice(client, pair, policy_agent):
     result = ask(client, "According to the store handbook, what is the return policy?")
     assert result["status"] == "success" and result["steps"][0]["agent_id"] == policy_agent
     assert not pair[0].hits and not pair[1].hits
+
+
+def test_named_file_precedes_api(client, pair, policy_agent, service, monkeypatch, sessions):
+    from data_connection.db_models import AgentDriveSource
+    from sqlalchemy import select
+
+    with sessions() as db:
+        source = db.scalar(select(AgentDriveSource).where(AgentDriveSource.agent_id == UUID(policy_agent)))
+        source.name = "requirements.txt"
+        db.commit()
+    service.ask_agent.return_value["answer"] = ["example-package==1.0"]
+    proposal = plan(monkeypatch, number=1)
+    question = "What Python packages and versions are listed in my requirements.txt file?"
+    result = ask(client, question)
+    assert result["status"] == "success"
+    assert result["steps"][0]["kind"] == "knowledge"
+    assert result["steps"][0]["agent_id"] == policy_agent
+    assert service.ask_agent.call_args.kwargs["document_ids"] == [policy_agent + ":gdrive:policy"]
+    assert service.ask_agent.call_args.kwargs["question"] == question
+    proposal.assert_not_awaited()
+    assert not pair[0].hits and not pair[1].hits
+
+    assert ask(client, "Summarize REQUIREMENTS.TXT.")["status"] == "success"
+    proposal.assert_not_awaited()
+    assert ask(client, "Look up other-requirements.txt.bak")["status"] == "clarify"
+    proposal.assert_awaited_once()

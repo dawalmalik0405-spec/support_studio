@@ -19,6 +19,11 @@
 
 **Planning budget** — About 16 hours remain (estimate including the interruption) under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 12.75 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
 
+## T05 correction | Named document priority
+
+- About three minutes active against the previous roughly 16-hour estimate. Recent private runs chose API reads despite an exact eligible filename. Added scoped filename resolution before model planning in the shared coordinator and a failing-then-passing runtime regression. No schema change.
+- All 14 runtime and WhatsApp tests passed with local inference enabled. A read-only local metadata check matched the question to one knowledge specialist. Retrieval used fixtures. Live document content and answer quality remain unverified.
+
 ## T05 correction | Document lookup arguments
 
 - About two minutes within T05 follow-up work. Previous planning estimate remains roughly 16 hours. The shared coordinator ignores extra planner arguments on document routes. API validation remains strict.

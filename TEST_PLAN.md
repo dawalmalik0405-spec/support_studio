@@ -123,3 +123,5 @@ The WhatsApp routing suite also checks Knowledge, API and Hybrid labels, selecti
 Private Test chat regression in tests/test_runtime.py covers a published document specialist alongside two API specialists. Verify the chosen agent, scoped document IDs, absence of API calls and immediate exclusion after pause. The optional local model test checks the routing decision with a synthetic handbook and simulated retrieval.
 
 Repeat private document routing with extra model arguments for query, filename, agent and document IDs. Confirm retrieval receives the user's question and only the authorized agent and documents. Neither API should be called.
+
+Test named document priority with an API-biased proposal, mixed capitalization, punctuation and a longer unrelated filename. Verify the exact match bypasses planning and both API fixtures.

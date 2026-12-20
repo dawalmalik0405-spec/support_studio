@@ -11,7 +11,7 @@ from sqlalchemy import select, text
 
 from data_connection.db_models import WhatsAppConnection
 from data_connection.secret_encryption import decrypt_secret, encrypt_secret
-from studio.agents.service import knowledge_scope, locked, published_agents
+from studio.agents.service import knowledge_scope, locked, published_agents, sources
 from studio.models import Conversation, Run
 from studio.tools.routes import execute_read
 from . import model
@@ -139,7 +139,25 @@ def check_binding(db, company, binding):
         raise Stop("denied", "WhatsApp permissions changed.")
 
 
-def answer_documents(db, company, binding, rag, specialist, question, steps, deadline):
+def named_document(db, company, knowledge, question):
+    """Resolve a filename only among the current channel's published assignments."""
+    assignments = {(a["id"], source_id): a for a in knowledge for source_id in a["source_ids"]}
+    if not assignments:
+        return None
+    matches = []
+    for source in sources(db, company):
+        agent = assignments.get((str(source.agent_id), str(source.id)))
+        if not agent or not source.name:
+            continue
+        pattern = r"(?<![\w.-])" + re.escape(source.name) + r"(?![\w-]|\.\w)"
+        if re.search(pattern, question, re.IGNORECASE):
+            matches.append((agent, f"{source.agent_id}:gdrive:{source.drive_item_id}"))
+    if len(matches) > 1:
+        raise Stop("clarify", "Multiple documents match. Select the relevant agent and ask about one file.")
+    return matches[0] if matches else None
+
+
+def answer_documents(db, company, binding, rag, specialist, question, steps, deadline, document_id=None):
     start = monotonic()
     step = dict(agent_id=specialist["id"], agent_revision=specialist["revision"],
                 kind="knowledge", status="denied")
@@ -150,6 +168,8 @@ def answer_documents(db, company, binding, rag, specialist, question, steps, dea
         if not head or agent.status != "published" or head.snapshot["status"] != "published":
             raise Stop("denied", "This agent is unavailable.")
         documents = knowledge_scope(db, agent, head)
+        if document_id is not None:
+            documents = [document_id] if documents and document_id in documents else []
         if not documents:
             raise Stop("denied", "The assigned documents are unavailable.")
         if deadline - start < 12:
@@ -186,7 +206,11 @@ def coordinate(db, company, manager, question, steps, deadline, *, allowed_agent
 
         routes = [r for r in routes if permitted(r.first.agent) and (not r.second or permitted(r.second.agent))]
         knowledge = [a for a in knowledge if binding and allowed_agents.get(a["id"]) == a["revision"]]
+    match = named_document(db, company, knowledge, question)
     db.rollback()
+    if match:
+        specialist, document_id = match
+        return answer_documents(db, company, binding, rag, specialist, question, steps, deadline, document_id)
     options = [r.prompt(i) for i, r in enumerate(routes, 1)]
     for agent in knowledge:
         options.append(dict(route=len(options) + 1, agent=agent["name"][:100],
