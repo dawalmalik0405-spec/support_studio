@@ -1,4 +1,4 @@
-"""Validate tool inputs separately from permission to dispatch reads."""
+"""Validate tool inputs separately from runtime permission to dispatch operations."""
 from datetime import date
 import ipaddress
 import math
@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 def destination(base):
     if not base or not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::443)?(?:/[\w~-]+)*/?", base, re.ASCII):
-        raise HTTPException(403, "An approved HTTPS destination is required.")
+        raise HTTPException(403, "A connected HTTPS destination is required.")
     url = urlsplit(base)
     host = url.hostname
     if (len(host) > 253 or "." not in host or not host.split(".")[-1].isalpha()
@@ -37,17 +37,26 @@ def api_key_header(name):
     return name
 
 
-def credential_header(doc, op):
+def credential_scheme(doc, op):
     security = op["security"]
     if not security or security == [{}]:
-        return ""
-    if len(security) == len(security[0]) == 1:
-        scheme = doc["securitySchemes"][next(iter(security[0]))]
-        if scheme.get("scheme") == "bearer":
-            return "Authorization"
-        if scheme.get("in") == "header":
-            return api_key_header(scheme["name"])
+        return "", None
+    # OpenAPI security arrays are alternatives (OR). Accept a supported single
+    # credential from the first usable alternative; multi-credential AND rules
+    # remain blocked because this UI stores one secret per operation.
+    for option in security:
+        if len(option) != 1:
+            continue
+        scheme = doc["securitySchemes"].get(next(iter(option)), {})
+        if scheme.get("type") == "http" and scheme.get("scheme") == "bearer":
+            return "Authorization", next(iter(option))
+        if scheme.get("type") == "apiKey" and scheme.get("in") == "header":
+            return api_key_header(scheme["name"]), next(iter(option))
     raise HTTPException(403, "Unsupported credential scheme.")
+
+
+def credential_header(doc, op):
+    return credential_scheme(doc, op)[0]
 
 
 def supported_schema(s):
@@ -87,57 +96,18 @@ def input_contract(op):
     return body
 
 
-# Reviewed read-only POSTs. A server, operation name or flag in an upload cannot grant access.
-READ_POSTS = {
-    ("https://api.tavily.com", "/search"): {
-        "type": "object", "required": ["query"], "properties": {
-            "query": {"type": "string", "minLength": 1},
-            "max_results": {"type": "integer", "minimum": 1, "maximum": 5},
-        },
-    },
-}
-
-
-def check_read_post(base, op, header):
-    policy = READ_POSTS.get((base, op["path"]))
-    body = input_contract(op)
-    if (not policy or not body or op["parameters"] or header != "Authorization"
-            or not op["requestBody"]["required"] or not set(policy["required"]) <= set(body["required"])
-            or any(policy["properties"].get(k, {}).get("type") != s["type"]
-                   or s.get("nullable") or s.get("writeOnly") or s.get("readOnly")
-                   for k, s in body["properties"].items())):
-        raise HTTPException(403, "This POST is not registered as a read. Preview only.")
-
-
-def validate_read_payload(host, path, header, payload):
-    policy = READ_POSTS.get(("https://" + host, path))
-    if not policy or header != "Authorization":
-        raise HTTPException(403, "Unapproved POST destination or credentials.")
-    try:
-        project(payload, policy, sending=True)
-        if any(isinstance(v, str) and not v.strip() for v in payload.values()):
-            raise ValueError
-    except (ValueError, OverflowError):
-        raise HTTPException(422, "Body does not match the approved read policy.") from None
-
-
 def check_contract(doc, op, tool=None, *, allow_missing=False):
     input_contract(op)
     header = credential_header(doc, op)
-    if op["method"] == "POST":
-        base = tool.approved_base if tool is not None else None
-        if base:
-            check_read_post(base, op, header)
-        else:
-            for server in op["servers"]:
-                if (server.rstrip("/"), op["path"]) in READ_POSTS:
-                    check_read_post(server.rstrip("/"), op, header)
-                    break
-            else:
-                raise HTTPException(403, "This POST is not registered as a read. Preview only.")
-    elif op["method"] != "GET":
-        raise HTTPException(403, "Write operation. Preview only.")
+    if op["method"] not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        raise HTTPException(403, "Unsupported operation.")
     output = op["responses"].get("200", {}).get("content", {}).get("application/json", {}).get("schema")
+    if not output:
+        for code, response in op["responses"].items():
+            if code.isdigit() and 200 <= int(code) < 300:
+                output = response.get("content", {}).get("application/json", {}).get("schema")
+                if output:
+                    break
     if missing_output(op) and tool is not None:
         output = tool.response_schema
     if tool is not None and tool.api_key_header:
@@ -147,7 +117,9 @@ def check_contract(doc, op, tool=None, *, allow_missing=False):
             raise HTTPException(403, "Bearer security cannot be overridden.")
         else:
             header = api_key_header(tool.api_key_header)
-    if allow_missing and missing_output(op) and not output:
+    if allow_missing and not output:
+        return header, None
+    if op["method"] in ("POST", "PUT", "PATCH", "DELETE") and not output:
         return header, None
     if not output or not supported_schema(output):
         raise HTTPException(403, "A supported JSON 200 response contract is required.")

@@ -116,35 +116,40 @@ export default function ApiHub() {
   }
 
   return <section className="api-hub">
-    <header className="dashboard-hero">
+    <header className="page-heading">
       <div>
         <div className="eyebrow">INTEGRATIONS</div>
         <h1>API Hub</h1>
-        <p>Review an OpenAPI 3.0 or 3.1 specification before saving it. Imports never contact servers or enable tools.</p>
+        <p>Import an OpenAPI 3.0 or 3.1 file to review endpoints and configure tools.</p>
       </div>
     </header>
     <div className="hub-grid">
       <aside className="dashboard-panel">
-        <h2>Upload a specification</h2>
-        <p>JSON or YAML · Up to 256 KiB<br />Remove secrets before uploading.</p>
+        <h2>Import API</h2>
+        <label className="hub-upload">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <strong>Choose a file</strong>
+        <small>JSON or YAML · Up to 256 KiB</small>
         <input aria-label="OpenAPI specification" type="file" accept=".json,.yaml,.yml" disabled={busy}
           onChange={event => {
             const file = event.target.files[0];
             event.target.value = "";
             if (file) open(file);
           }} />
-        <h2>Saved revisions</h2>
+        </label>
+        <p>Remove secrets before uploading.</p>
+        <h2 className="hub-library">Saved APIs <span>{records.length}</span></h2>
         {loading ? <p>Loading saved APIs…</p> : storageError ? <p role="alert">{storageError} Preview is still available.</p>
           : records.length === 0 && <p>No saved APIs in this workspace.</p>}
         {records.map(row => <button key={row.id} className="hub-record" disabled={busy}
           aria-pressed={current?.record?.id === row.id} onClick={() => open(null, row)}>
-          {row.title} · Revision {row.revision}
+          <span>{row.title}</span><small>Rev. {row.revision}</small>
         </button>)}
       </aside>
       <article className="dashboard-panel" aria-busy={busy}>
-        <div className="dashboard-panel-heading">
-          <div className="eyebrow" role="status">{busy ? "Working…" : current?.record
-            ? "Saved · Revision " + current.record.revision : "Operation preview"}</div>
+        <div className="hub-heading">
+          <h2 role="status">{busy ? "Working…" : current?.record
+            ? current.record.title + " · Revision " + current.record.revision : "Operation preview"}</h2>
           {current?.file && <button className="button button-primary" disabled={busy || loading || !!storageError} onClick={save}>Save API</button>}
           {current?.record && !confirming && <button className="button delete-api" disabled={busy}
             onClick={() => setConfirming(true)}>Delete API revision</button>}
@@ -160,7 +165,12 @@ export default function ApiHub() {
         {error && <p role="alert">{error}</p>}
         {current?.record && <div inert={confirming}><Tools key={current.record.id} record={current.record} spec={current.spec} /></div>}
         {current ? <Preview spec={current.spec} /> : !error && !busy &&
-          <p>Choose a file or saved revision to inspect its parameters, request bodies and responses.</p>}
+          <div className="hub-empty">
+            <svg aria-hidden="true" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+            <h3>{records.length ? "Select an API to explore" : "Preview your endpoints"}</h3>
+            <p>{records.length ? "Open a saved revision to inspect requests, responses and available tools." : "Choose a file to inspect its requests and responses before saving. Previewing won’t call your API."}</p>
+            {!!records.length && <button className="button button-primary" onClick={() => open(null, records[0])}>Open {records[0].title} →</button>}
+          </div>}
       </article>
     </div>
   </section>;

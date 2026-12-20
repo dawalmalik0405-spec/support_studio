@@ -1,5 +1,6 @@
 from pathlib import Path
 from rag.managers.document_registry import DocumentRegistry
+from rag.storage import check_local_removals, storage_root
 from rag.utils.file_fingerprint import calculate_file_fingerprint
 
 
@@ -12,8 +13,7 @@ registry = DocumentRegistry()
 scanner = FileScanner()
 processor = DocumentProcessor()
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-INGEST_ROOT = (BASE_DIR / "uploads").resolve()
+INGEST_ROOT = (storage_root() / "uploads").resolve()
 PACK_ROOT = (INGEST_ROOT / "Offline_RAG_Complete_Testing_Pack").resolve()
 
 
@@ -198,6 +198,7 @@ def normalized_data():
     files = scanner.scan(INGEST_ROOT)
 
     deleted_documents = get_deleted_documents(files)
+    check_local_removals(deleted_documents)
 
     print("Deleted documents:", deleted_documents)
 

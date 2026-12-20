@@ -1,5 +1,55 @@
 # Support Studio
 
+For the optional public API explorer run `npm --prefix frontend run build:demo`. Zip the contents of frontend/demo/dist with index.html at the archive root for Amplify manual deployment. Keep frontend/dist private.
+
+### View the private cloud dashboard
+
+Open http://localhost:5173 with the original browser profile while the SSH forward is running. Keep local Vite and FastAPI stopped. To reconnect after reboot, run the following in PowerShell with the verified host and keep that terminal open.
+
+```powershell
+ssh -N -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -L localhost:5173:127.0.0.1:5173 -L localhost:8000:127.0.0.1:8000 -i "$HOME\Downloads\support-studio-key.pem" ubuntu@YOUR_EC2_HOST
+```
+
+Closing the tunnel only ends operator access. The dashboard serves the production dist directory under /opt/support-studio/dashboard with its own unprivileged systemd service. Never publish this operator bundle or management routes.
+
+### Private EC2 backend
+
+The Ubuntu host runs the single-worker unit in deploy/systemd/studio-api.service with Python 3.12 in /opt/support-studio/venv and backend files in /opt/support-studio/app. Install requirements.txt, the matching RapidOCR assets and tokenizer cache before making the runtime read-only. Provision only session signing, application encryption and Google OAuth client settings in the root-only EnvironmentFile. Keep it outside the repository. The service account uses PostgreSQL peer authentication. Preserve a separate storage copy before any restart that can reconcile the index.
+
+On EC2 run `systemctl is-active studio-api` and `curl -fsS http://127.0.0.1:8000/ready`. Keep this port private. To pause backend processing use `sudo systemctl stop studio-api`. This leaves PostgreSQL and the two inference units running. Changes made in the local checkout do not update EC2 automatically.
+
+### EC2 model services
+
+The EC2 host uses the two units under `deploy/systemd/`. Both use the Linux x86-64 CPU build of llama.cpp b13548 under /opt, plus the same GGUF filenames and bytes used on Windows under the service account's models directory. Keep weights root-owned with group read access for the service group. Keep the binaries read-only to both dynamic service users.
+
+On the application host, check `systemctl is-active studio-chat studio-embed` and `systemctl is-enabled studio-chat studio-embed`. The two health endpoints are loopback-only on ports 8080 and 8081. Never open these ports to the web. On a fresh install after provisioning the runtime, models and accounts, place both unit files in /etc/systemd/system, run `sudo systemctl daemon-reload` then `sudo systemctl enable --now studio-chat studio-embed`.
+
+Set `STUDIO_MODEL_MODE` to `service` for the backend on the same host. This checks the expected alias at startup and readiness and leaves model lifecycle to systemd. A container's default loopback cannot reach host services. Leave the variable unset for the existing Windows process manager. If the host services are unavailable, restore them before starting the API. There is no automatic hosted model fallback.
+
+### EC2 hackathon database
+
+The migrated RAG snapshot is under `/var/lib/support-studio/rag` on the EC2 disk. Set STUDIO_RAG_ROOT to that directory when configuring the service. The registry is in `data/documents.sqlite3`, vectors in `data/chroma`, and local uploads in `uploads`. Keep this directory private and back it up separately from PostgreSQL. Restore from the Windows account-protected tar backup using the same DPAPI procedure as the database backup, unpacking into an empty staging directory. Check for newer changes before replacing any copy.
+
+After SSH login, run `sudo -u support_studio env PGOPTIONS=-cdefault_transaction_read_only=on psql -X -d supportstudio` to inspect the self-hosted database with read-only transactions by default. Use `\dt` for tables, `SELECT count(*) FROM agents;` for an aggregate and `\q` to exit. Avoid dumping credential or conversation rows. This is a point-in-time copy. Changes on the laptop do not propagate.
+
+The migration backup in the operator's Windows profile under SupportStudioBackups uses current-user DPAPI. On that Windows account, decrypt with ProtectedData.Unprotect using CurrentUser scope and no optional entropy. Pipe the binary result to pg_restore against a new empty database using the original migration procedure. Keep application encryption keys separate.
+
+On the provisioned host run the backend and Alembic as the dedicated service user. Configure DATABASE_URI privately with the psycopg driver, local Unix socket and application database. Omit a network host and password. A local laptop connection string or container loopback will not reach this database. Verify with a read-only connection on the host before restoring. The remote RDS guidance below applies only if using a separate managed database.
+
+### Disconnect Google Drive
+
+Open **Knowledge → Disconnect Drive** beside **Check status**. Confirm to clear this workspace's stored Google account email and refresh token. Picker, new imports and sync require **Connect Drive** again. Already indexed knowledge remains available to agents and channels. Remove the source separately to withdraw it. This action leaves Google account permissions and original files unchanged. Operations already in progress can finish.
+
+### Rehearse moving storage
+
+1. Run `python -m studio.storage_check` from the project root with the intended private environment. It checks the current Alembic head, PostgreSQL counts and decryption of saved Drive, WhatsApp and tool credentials in a read-only transaction. It also checks the SQLite files. Counts include all workspaces. Chroma metadata counts alone cannot establish search quality or index completeness.
+2. Confirm the expected agents and channels in the dashboard before freezing writes. Stop the backend and all writers before copying files. Take a private PostgreSQL custom-format dump and copy both `rag/data` and `rag/uploads` in full, including empty directories, to encrypted storage. Keep session and encryption keys separate from the dump. Retain the original installation unchanged.
+3. Restore into an empty disposable PostgreSQL database with `pg_restore --exit-on-error --no-owner --no-acl`. Use an isolated configuration with `DATABASE_URI` pointing only to that database. For remote PostgreSQL require verified TLS and a trusted CA. Keep provider traffic blocked during rehearsal.
+4. Set `STUDIO_RAG_ROOT` to the absolute parent of the restored `data` and `uploads` directories. Use a writable persistent disk and one application writer. Keep the same Chroma version and Qwen3-Embedding-0.6B Q8_0 weights. Omit this setting for the original laptop paths. A missing registered local upload on a custom volume stops startup to protect indexed documents.
+5. Repeat the inventory and compare counts. Test scoped retrieval, a restart and removal of a synthetic source on the copy. Check that API destinations are reachable from the new host. A laptop loopback URL points to the new host after migration. Never enable both copies for live webhooks. Before cutover, rollback means stopping the copy and resuming the unchanged original. After new writes, reconcile changes before reverting.
+
+For a synthetic rehearsal, configure `STUDIO_PG_BIN` to locate installed PostgreSQL utilities and run `python -m pytest -q --postgres tests/test_storage.py tests/test_baseline.py`. This creates a temporary loopback cluster. It does not migrate your installation.
+
 Support Studio is a local-first support-agent demo. It connects Google Drive, parses and chunks selected documents, stores embeddings in a local Chroma database, and uses local Qwen GGUF models for retrieval and answers. A configured WhatsApp Cloud API test number can route incoming text messages to a selected agent.
 
 This guide describes the current single-workspace development setup on Windows. It is not a production deployment guide. Google OAuth and Meta credentials belong to the developer running the app; WhatsApp currently uses a Meta test number and a temporary access token.
@@ -165,23 +215,23 @@ Use the private dashboard to connect a trusted HTTPS service once for each saved
 3. Leave the switch off. Click **Test**, enter the arguments and choose **Run test** to send a real read request. Review the response and elapsed time. Testing does not grant agent access. Use the switch for workspace availability. Per-agent permissions are a separate task.
 4. **Change connection** lets you update the URL or disconnect. Saving resets switches. Changing servers or disconnecting clears old credentials. A blank credential on the same server preserves the stored value. Use **Disconnect** to block further dashboard tests too.
 
-For Tavily, reopen the saved Search revision or import [the Search subset](examples/tavily-search.openapi.json). Confirm the exact base `https://api.tavily.com`. Enter the key in **Bearer Token** without a prefix and choose **Connect API**. Use **Test**, set `body.query` and optionally `body.max_results` (1–5), then **Run test**. This sends a real search and may consume provider credits. Other POST destinations require separate backend policy review.
+For Tavily, reopen the saved Search revision or import [the Search subset](examples/tavily-search.openapi.json). Confirm the exact base `https://api.tavily.com`. Enter the key in **Bearer Token** without a prefix and choose **Connect API**. Use **Test**, set `body.query` and optionally `body.max_results` (1–5), then **Run test**. This sends a real search and may consume provider credits. Other declared methods can also be configured and tested against their API.
 
-For supported POST writes, PUT, PATCH and DELETE, choose **Preview request**. Use synthetic values, with JSON for nested objects or arrays. **Validate request** checks the method, path, arguments and body in Support Studio. It sends nothing upstream and uses no saved credentials. **Delete** in the tool controls removes the tool from the catalog.
+For a configured POST, PUT, PATCH or DELETE operation, choose **Test ? Run test**. This sends the request upstream using the saved credential and may change API data. Use synthetic values when testing. The tool switch controls whether assigned agents can call it; testing does not enable it.
 
-The library and meeting room sample hosts are fictional. Leave them unapproved. Run `python -m pytest -q tests/test_tools.py` to try the temporary services with synthetic data. Regular startup rejects local addresses.
+The library and meeting room sample hosts are fictional. Leave them unapproved. Run `python -m pytest -q tests/test_tools.py` to try the temporary services with synthetic data. Local HTTP is accepted only for dashboard tests and agent calls targeting loopback; local writes may change data in your local application.
 
 ### Test a local backend
 
-1. Run your own backend on `127.0.0.1:8001`. Verify that `GET /api/health` is public and read-only. For a local development session, start Support Studio from the repository root using `python -m studio.local_dev` in the activated environment in place of the usual backend command. Start the frontend normally. This starts the usual application including local models and index reconciliation.
-2. In **API Hub**, upload your OpenAPI 3.0 or 3.1 JSON/YAML file and save. Click **Use local test backend**, review the listed paths and click **Connect API**. Only explicitly configured, parameter-free public GET paths qualify. Local keys and agent access are disabled. The default target is only `http://127.0.0.1:8001/api/health`. For a different reviewed local service, use `--target-port` and repeat `--allow-get` with exact literal paths as needed. Do not include sensitive or state-changing endpoints.
+1. Run your own backend on `127.0.0.1:8001`. Start Support Studio and its frontend normally. No separate local target command or target/path flags are needed. (`python -m studio.local_dev` remains an optional simple app launcher with no target arguments.)
+2. In **API Hub**, upload your OpenAPI 3.0 or 3.1 JSON/YAML file and save. Enter your backend's base URL, such as `http://127.0.0.1:8001`, then click **Connect API**. Declared API-key and bearer schemes use the corresponding credential field; an API without a declared scheme can use the API Key/Bearer selector. All declared methods can be tested locally and enabled for assigned agents, including writes that may change local test data. Keep the URL on `127.0.0.1` or `localhost`; local credentials are sent only to that pinned loopback port.
 3. If a connected GET lacks a JSON 200 schema, choose **Detect response**. For parameterized GETs, enter the arguments and click **Send GET and detect**. Detection makes one real request. Review the suggested field names, types and required list. Remove private fields. Click **Confirm schema** to save or **Cancel** to discard. Empty arrays or ambiguous samples may need a different query or manual entry under **Edit**. For a health response containing a string status, the manual schema would be as follows.
 
 ```json
 {"type":"object","required":["status"],"properties":{"status":{"type":"string"}}}
 ```
 
-4. Use **Test connection** for a configured GET without required inputs. It sends a real request and validates the response. Use **Test → Run test** on the tool to inspect the projected data or supply required inputs. Restarting in normal mode disables loopback access, including previously saved local destinations.
+4. Use **Test connection** for a configured GET without required inputs. It sends a real request and validates the response. Use **Test → Run test** on the tool to inspect the projected data or supply required inputs. A local destination remains available for dashboard testing without special launcher flags; agent access still requires the tool switch, agent assignment and channel/deployment grant.
 
 ### Agent Studio
 
@@ -193,6 +243,10 @@ Use migration `0006_agent_revisions` on a backed-up installation. Restart the ba
 4. Review the saved configuration and choose **Publish**. **Pause** removes the agent from new routing decisions. **Republish** checks permissions again. Saving edits returns the agent to draft.
 
 Previously configured WhatsApp agents keep their direct knowledge replies until edited or rebound. After saving in Agent Studio, publish to resume replies. Published agents still require a separate WhatsApp connection.
+
+### Disconnect WhatsApp
+
+In WhatsApp, select **Disconnect WhatsApp** and confirm. This releases the phone binding in Support Studio, removes saved credentials and agent permissions, and skips queued replies. A send already in flight may still arrive. Agents and replay history remain. Meta settings are unchanged. To reconnect, enter fresh credentials and choose routing again. If settings changed in another tab, reload and review before retrying.
 
 ### Website Chat
 

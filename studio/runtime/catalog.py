@@ -88,7 +88,7 @@ def capabilities(db, company):
             for loc, k, s, required in fields if safe_field(k) and not s.get("writeOnly")}
         if len(inputs) != len(fields) or len(fields) > 32:
             continue
-        outputs = {k: s["type"] for k, s in output.get("properties", {}).items()
+        outputs = {k: s["type"] for k, s in (output or {}).get("properties", {}).items()
                    if safe_field(k) and not s.get("writeOnly") and s["type"] in ("string", "integer", "number", "boolean")}
         for agent in agents:
             if agent["tool_versions"].get(str(tool.id)) == tool.revision:

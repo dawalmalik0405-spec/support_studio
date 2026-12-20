@@ -7,7 +7,7 @@ from studio.models import ApiConnection, Tool, ToolCredential
 from studio.api_hub.importer import schema
 from studio.api_hub.reader import read_document
 from studio.policy import local
-from studio.policy.reads import (api_key_header, check_contract, check_read_post, destination,
+from studio.policy.reads import (api_key_header, check_contract, credential_scheme, destination,
                                  input_contract, missing_output, supported_schema)
 
 
@@ -30,33 +30,43 @@ def describe(tool, doc, op, credential):
     reason = ""
     header = ""
     eligible = False
+    local_capable = False
+    local_header = ""
     previewable = False
     can_detect = False
     try:
+        local_header, _ = check_contract(doc, op, tool, allow_missing=True)
+        local_capable = True
+    except HTTPException:
+        pass
+    try:
         input_contract(op)
         previewable = op["method"] != "GET"
+        is_local = local.matches(tool.approved_base)
         header, output = check_contract(doc, op, tool, allow_missing=True)
         eligible = True
-        if local.matches(tool.approved_base):
-            if not local.available(op) or header:
+        if is_local:
+            if not local.available(op):
                 raise HTTPException(403, "Operation not allowed for local testing.")
         else:
             destination(tool.approved_base)
         if header and not credential:
             reason = "Save a credential first."
-        elif output is None:
+        elif output is None and op["method"] == "GET":
             can_detect = True
             reason = "Detect the response or define its schema in Edit before testing."
     except HTTPException as exc:
         reason = exc.detail
+    display_header = header or (local_header if local_capable else "")
     return dict(id=tool.id, operation_id=tool.operation_id, revision=tool.revision, name=tool.name,
                 description=tool.description, enabled=tool.enabled, blocked=reason,
-                destination=tool.approved_base, header=header, credential_saved=bool(credential),
-                eligible=eligible, can_detect=can_detect, previewable=previewable and not eligible,
-                scheme=next(iter(op["security"][0]), None) if header and op["security"] else None,
-                local_base=local.available(op) if eligible else None, local_only=local.matches(tool.approved_base),
-                needs_schema=eligible and missing_output(op), response_schema=tool.response_schema,
-                declared_header=check_contract(doc, op, allow_missing=True)[0] if eligible else "")
+                destination=tool.approved_base, header=display_header, credential_saved=bool(credential),
+                eligible=eligible, local_capable=local_capable, can_detect=can_detect,
+                previewable=previewable and not eligible,
+                scheme=credential_scheme(doc, op)[1] if display_header else None,
+                local_only=local.matches(tool.approved_base),
+                needs_schema=eligible and op["method"] == "GET" and missing_output(op), response_schema=tool.response_schema,
+                declared_header=display_header)
 
 
 def connect_catalog(db, company, connection_id, request, verify_host):
@@ -84,11 +94,9 @@ def connect_catalog(db, company, connection_id, request, verify_host):
             continue
         if is_local and not local.available(op):
             continue
-        if base and op["method"] == "POST":
-            check_read_post(base, op, header)
-        supported[tool] = next(iter(op["security"][0])) if header else None
-    if is_local and (not supported or request.auth != "public"):
-        raise HTTPException(403, "Only explicitly allowed public local GETs can be tested.")
+        supported[tool] = credential_scheme(doc, op)[1] if header else None
+    if is_local and not supported:
+        raise HTTPException(403, "No supported local operations were found.")
     if not supported or request.revisions != {str(t.id): t.revision for t in supported}:
         raise HTTPException(409, "Tools changed. Reopen the saved API.")
     if request.credentials and (not base or request.credentials.keys() - set(supported.values())):
@@ -135,8 +143,6 @@ def bind(db, company, tool_id, revision, base):
     if base:
         header, _ = check_contract(doc, op)
         destination(base)
-        if op["method"] == "POST":
-            check_read_post(base, op, header)
     if credential:
         db.delete(credential)
     tool.approved_base = base or None
@@ -150,8 +156,6 @@ def change(db, company, tool_id, update):
     tool, doc, op, credential = owned(db, company, tool_id, update.revision)
     if update.enabled is not None and update.model_fields_set != {"enabled", "revision"}:
         raise HTTPException(422, "Review edits before switching the tool on.")
-    if update.enabled is True and local.matches(tool.approved_base):
-        raise HTTPException(403, "Local connections are for dashboard tests only.")
     if update.enabled is None and update.name is update.description is update.credential is update.response_schema is None:
         raise HTTPException(422, "No tool changes supplied.")
     if update.response_schema is not None:

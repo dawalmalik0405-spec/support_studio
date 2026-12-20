@@ -86,24 +86,16 @@ app.include_router(website_router)
 
 
 @app.middleware("http")
-async def private_dashboard(request: Request, call_next):
-    if request.scope["path"] != "/whatsapp/webhook" and not request.scope["path"].startswith("/widget/"):
-        local = {"127.0.0.1", "::1", "localhost"}
-        if (not request.client or request.client.host not in local
-                or request.url.hostname not in local
-                or any(header in request.headers for header in (
-                    "forwarded", "x-forwarded-for", "x-forwarded-host", "x-original-host",
-                ))):
-            return JSONResponse({"detail": "Private dashboard."}, status_code=403)
-        if request.method not in {"GET", "HEAD", "OPTIONS"}:
-            if request.headers.get("origin") != DASHBOARD_ORIGIN:
-                return JSONResponse({"detail": "Invalid dashboard origin."}, status_code=403)
+async def public_dashboard(request: Request, call_next):
     return await call_next(request)
 
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[DASHBOARD_ORIGIN],
+    allow_origins=[
+        DASHBOARD_ORIGIN,
+        "https://support-studio-amplify.amplify.app",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -112,8 +104,8 @@ app.add_middleware(
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.environ["SESSION_SECRET"],
-    same_site="lax",
-    https_only=False,  # Local development only
+    same_site="none" if os.getenv("STUDIO_PUBLIC_DASHBOARD") == "true" else "lax",
+    https_only=os.getenv("STUDIO_PUBLIC_DASHBOARD") == "true",
 )
 
 app.add_middleware(WidgetCookies)
@@ -143,9 +135,24 @@ def initialize_workspace(request: Request, db: Session = Depends(get_db)):
     return {"ready": True}
 
 
+def _drive_revision(connection):
+    if connection is None or connection.status != "connected":
+        return None
+    return hashlib.sha256(connection.refresh_token.encode()).hexdigest()
+
+
+def _drive_row(db, company_id, *, lock=False):
+    if lock:
+        # Serialize callbacks even when a first-time connection has no row yet.
+        db.scalar(select(Company.id).where(Company.id == company_id).with_for_update())
+    query = select(DriveConnection).where(DriveConnection.company_id == company_id)
+    return db.scalar(query.with_for_update() if lock else query)
+
+
 @app.get("/google/login")
 def google_login(request: Request, db: Session = Depends(get_db)):
-    workspace_for_request(request, db)
+    workspace = workspace_for_request(request, db)
+    request.session["drive_revision"] = _drive_revision(_drive_row(db, workspace.id))
     # Create an identifier for this browser session.
     if "session_id" not in request.session:
         request.session["session_id"] = secrets.token_urlsafe(32)
@@ -201,9 +208,9 @@ def google_callback(request: Request, db: Session = Depends(get_db)):
             raise ValueError("Google did not return a refresh token; reconnect and grant offline access.")
 
         account_email = get_account_email(credentials)
-        connection = db.scalar(
-            select(DriveConnection).where(DriveConnection.company_id == workspace.id)
-        )
+        connection = _drive_row(db, workspace.id, lock=True)
+        if request.session.pop("drive_revision", "") != _drive_revision(connection):
+            raise ValueError("Drive connection changed during authorization.")
         if connection is None:
             connection = DriveConnection(
                 company_id=workspace.id,
@@ -235,9 +242,7 @@ def google_callback(request: Request, db: Session = Depends(get_db)):
 @app.get("/google/status")
 def google_status(request: Request, db: Session = Depends(get_db)):
     workspace = workspace_for_request(request, db)
-    connection = db.scalar(
-        select(DriveConnection).where(DriveConnection.company_id == workspace.id)
-    )
+    connection = _drive_row(db, workspace.id)
 
     if not connection or connection.status != "connected":
         return {
@@ -247,11 +252,29 @@ def google_status(request: Request, db: Session = Depends(get_db)):
 
     return {
         "connected": True,
+        "revision": _drive_revision(connection),
         "google_account_email": connection.google_account_email,
         "has_refresh_token": bool(connection.refresh_token),
     }
 
 
+
+
+@app.delete("/google/connection")
+def disconnect_drive(request: Request, revision: str, db: Session = Depends(get_db)):
+    workspace = workspace_for_request(request, db)
+    connection = _drive_row(db, workspace.id, lock=True)
+    if connection and connection.status == "connected":
+        if _drive_revision(connection) != revision:
+            raise HTTPException(409, "Drive connection changed. Check status before disconnecting.")
+        # Connected folders reference this row. Preserve them and indexed knowledge.
+        connection.status = "disconnected"
+        connection.refresh_token = ""
+        connection.google_account_email = ""
+        db.commit()
+    oauth_flows.pop(request.session.pop("oauth_state", None), None)
+    request.session.pop("drive_revision", None)
+    return {"connected": False}
 
 
 @app.get("/google/files")
@@ -396,7 +419,13 @@ def _persist_rotated_refresh_token(connection, credentials, db: Session):
         return
     current = decrypt_refresh_token(connection.refresh_token)
     if credentials.refresh_token != current:
-        connection.refresh_token = encrypt_refresh_token(credentials.refresh_token)
+        # A slow request must never restore credentials after disconnect or reconnect.
+        db.execute(update(DriveConnection).where(
+            DriveConnection.id == connection.id,
+            DriveConnection.company_id == connection.company_id,
+            DriveConnection.status == "connected",
+            DriveConnection.refresh_token == connection.refresh_token,
+        ).values(refresh_token=encrypt_refresh_token(credentials.refresh_token)))
         db.commit()
 
 
@@ -860,7 +889,7 @@ def get_whatsapp_config(request: Request, db: Session = Depends(get_db)):
         )
     )
 
-    if config is None:
+    if config is None or config.routing_mode == "disconnected":
         return {"configured": False, "agent_id": "", "phone_number_id": "",
                 **whatsapp_runtime.settings(db, workspace.id)}
 
@@ -873,6 +902,12 @@ def get_whatsapp_config(request: Request, db: Session = Depends(get_db)):
         "verify_token_saved": bool(config.encrypted_verify_token),
         **whatsapp_runtime.settings(db, workspace.id, config),
     }
+
+
+@app.delete("/whatsapp/config")
+def disconnect_whatsapp(request: Request, revision: str, db: Session = Depends(get_db)):
+    whatsapp_runtime.disconnect(db, workspace_for_request(request, db).id, revision)
+    return {"configured": False}
 
 
 @app.put("/whatsapp/config")
@@ -912,19 +947,20 @@ def save_whatsapp_config(
         raise HTTPException(409, "This Phone Number ID is already connected to another workspace.")
 
     config = db.scalar(
-        select(WhatsAppConnection).where(WhatsAppConnection.company_id == workspace.id)
+        select(WhatsAppConnection).where(WhatsAppConnection.company_id == workspace.id).with_for_update()
     )
     # Only an unchanged pre-Studio binding may keep the legacy direct RAG path.
     if (config is None or config.agent_id != agent.id or config.phone_number_id != phone_number_id):
         if specialists.latest(db, agent) is None:
             agent.status = "draft"
             specialists.record(db, agent, 1)
-    if config is None:
+    if config is None or config.routing_mode == "disconnected":
         if not all((body.access_token.strip(), body.app_secret.strip(), body.verify_token.strip())):
             raise HTTPException(
                 status_code=400,
                 detail="Enter the access token, App Secret, and webhook verify token to connect.",
             )
+    if config is None:
         config = WhatsAppConnection(
             company_id=workspace.id,
             agent_id=agent.id,
@@ -956,6 +992,7 @@ def save_whatsapp_config(
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "WhatsApp settings conflict. Reload and check the Phone Number ID.") from None
+    db.refresh(config)
     return {"configured": True, "agent_id": str(agent.id), "phone_number_id": phone_number_id,
             **whatsapp_runtime.settings(db, workspace.id, config)}
 
@@ -1003,7 +1040,7 @@ def _drain_whatsapp():
 def _reply_to_whatsapp_message(connection_id: str, sender="", message="", *, event_id=None):
     with SessionLocal() as db:
         config = db.get(WhatsAppConnection, uuid.UUID(connection_id))
-        if not config:
+        if not config or config.routing_mode == "disconnected":
             return
         event = None
         if event_id:
@@ -1074,7 +1111,10 @@ def verify_whatsapp_webhook(request: Request):
     params = request.query_params
     candidate = params.get("hub.verify_token", "").encode()
     with SessionLocal() as db:
-        tokens = db.scalars(select(WhatsAppConnection.encrypted_verify_token)).all()
+        tokens = db.scalars(select(WhatsAppConnection.encrypted_verify_token).where(
+            WhatsAppConnection.routing_mode != "disconnected")).all()
+        if not tokens and db.scalar(select(WhatsAppConnection.id).limit(1)):
+            raise HTTPException(403, "Webhook verification failed.")
         matches = [hmac.compare_digest(candidate, decrypt_secret(token).encode()) for token in tokens]
     if not tokens:
         fallback = os.getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN")
@@ -1124,8 +1164,9 @@ async def receive_whatsapp_webhook(request: Request, background_tasks: Backgroun
     db = SessionLocal()
     try:
         matches = db.scalars(select(WhatsAppConnection).where(
-            WhatsAppConnection.phone_number_id == phone_number_id
-        ).limit(2)).all()
+            WhatsAppConnection.phone_number_id == phone_number_id,
+            WhatsAppConnection.routing_mode != "disconnected"
+        ).limit(2).with_for_update()).all()
         if len(matches) > 1:
             raise HTTPException(409, "Ambiguous WhatsApp binding.")
         config = matches[0] if matches else None

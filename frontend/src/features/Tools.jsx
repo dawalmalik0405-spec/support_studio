@@ -13,15 +13,30 @@ async function call(path, method = "GET", payload, signal) {
   return value;
 }
 
+function isLocalUrl(value) {
+  try {
+    const url = new URL(value);
+    const port = Number(url.port);
+    return url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname) &&
+      port >= 1024 && port <= 65535 && ![5173, 8000].includes(port) &&
+      url.pathname === "/" && !url.search && !url.hash && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 function Connection({ rows, record, spec, onSave }) {
-  const tools = rows.filter(row => row.eligible);
-  const ops = tools.map(tool => spec.operations.find(op => op.operationId === tool.operation_id));
-  const servers = [...new Set(ops.flatMap(op => op.servers).filter(url => url.startsWith("https://")))];
-  const bases = [...new Set(tools.map(tool => tool.destination).filter(Boolean))];
-  const local = tools.find(t => t.local_base)?.local_base;
+  const candidates = rows.filter(row => row.eligible || row.local_capable);
+  const opsById = new Map(spec.operations.map(op => [op.operationId, op]));
+  const candidateOps = candidates.map(tool => opsById.get(tool.operation_id));
+  const servers = [...new Set(candidateOps.flatMap(op => op.servers).filter(url => url.startsWith("https://")))];
+  const bases = [...new Set(candidates.map(tool => tool.destination).filter(Boolean))];
   const current = bases.length === 1 && bases[0];
   const [editing, setEditing] = useState(!current);
   const [base, setBase] = useState(current || (servers.length === 1 ? servers[0] : ""));
+  const localMode = isLocalUrl(base.trim());
+  const tools = candidates.filter(tool => localMode ? tool.local_capable : tool.eligible);
+  const ops = tools.map(tool => opsById.get(tool.operation_id));
   const [credentials, setCredentials] = useState({});
   const [auth, setAuth] = useState(tools.some(t => t.header === "Authorization") ? "bearer" : tools.some(t => t.header) ? "api_key" : "public");
   const [header, setHeader] = useState(tools.find(t => t.header && t.header !== "Authorization")?.header || "X-API-Key");
@@ -30,18 +45,17 @@ function Connection({ rows, record, spec, onSave }) {
   const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const localMode = !!local && base.trim() === local;
-  const targets = localMode ? tools.filter(t => t.local_base) : tools;
+  const targets = tools;
   const schemes = [...new Map(targets.filter(t => t.scheme).map(t => [t.scheme, t.declared_header]))];
-  const declared = schemes.length > 1 || schemes.some(([, name]) => name === "Authorization");
+  const declared = schemes.length > 0;
   const requiresKey = targets.some(t => t.declared_header);
-  const method = localMode ? "public" : requiresKey ? "api_key" : auth;
+  const method = requiresKey ? "api_key" : auth;
   const testable = tools.filter((t, i) => !t.blocked && ops[i].method === "GET" && !ops[i].parameters.some(p => p.required));
   const selected = testable.find(t => t.id === testId) || testable[0];
-  if (!tools.length) return rows.length ? <section className="tool-row api-connection">
+  if (!tools.length && !(editing && candidates.some(tool => tool.local_capable))) return rows.length ? <section className="tool-row api-connection">
     <strong>API configuration</strong>
     {[...new Set(spec.operations.flatMap(op => op.servers))].map(server => <code key={server}>{server}</code>)}
-    <p>No approved reads. Credentials are unnecessary for previews. Live changes are blocked.</p>
+    <p>No supported operations are available. Check the requirements shown under each tool.</p>
   </section> : null;
 
   async function testConnection() {
@@ -99,9 +113,6 @@ function Connection({ rows, record, spec, onSave }) {
       <button disabled={busy} onClick={() => { setEditing(true); setError(""); }}>Change connection</button>
     </> :
       <form onSubmit={event => { event.preventDefault(); save(false); }}>
-        {local && <button type="button" onClick={() => {
-          setBase(local); setCredentials({}); setKey("");
-        }}>Use local test backend</button>}
         <label>Base URL
           <input type="url" required maxLength={512} value={base} list="api-servers"
             placeholder="https://api.example.com/v1" onChange={event => {
@@ -111,12 +122,12 @@ function Connection({ rows, record, spec, onSave }) {
             }} />
         </label>
         <datalist id="api-servers">{servers.map(url => <option key={url} value={url} />)}</datalist>
-        <p>Verify the server before entering credentials. This URL applies to all listed reads in this revision.</p>
+        <p>Verify the server before entering credentials. This URL applies to all listed operations in this revision.</p>
         {targets.map(t => <code key={t.id}>{ops[tools.indexOf(t)].method} {ops[tools.indexOf(t)].path}</code>)}
-        {localMode && <p>Local testing only. Credentials and agent access are disabled.</p>}
+        {localMode && <p>Requests are pinned to this loopback port. Any declared method can run here and may change local test data. The tool switch controls availability to assigned agents.</p>}
         {!declared && <>
           <label>Authentication
-            <select disabled={localMode} value={method}
+            <select value={method}
               onChange={e => { setAuth(e.target.value); setKey(""); }}>
               <option disabled={requiresKey} value="public">Public API</option>
               <option value="api_key">API Key</option>
@@ -128,7 +139,7 @@ function Connection({ rows, record, spec, onSave }) {
               placeholder="Token without the Bearer prefix" value={key} onChange={e => setKey(e.target.value)} />
           </label>}
           {method === "api_key" && <>
-            <p>The key is sent on all listed reads. Use a key header such as X-API-Key or X-Service-Token.</p>
+            <p>The key is sent on all listed operations. Use a key header such as X-API-Key or X-Service-Token.</p>
             <label>Header name<input required maxLength={64} value={header} onChange={event => {
               setHeader(event.target.value); setKey("");
             }} /></label>
@@ -233,17 +244,17 @@ function ToolRow({ tool, op, update }) {
     <div className="tool-line">
       <div>
         <strong>{tool.name}</strong> <small>v{tool.revision}</small>
-        <code>{op.method} {op.path}</code>
+        <code><span className="method-tag" data-method={op.method}>{op.method}</span> {op.path}</code>
       </div>
       <button role="switch" aria-checked={tool.enabled} aria-label={"Enable " + tool.name}
-        disabled={busy || (!tool.enabled && (!!tool.blocked || tool.local_only))}
+        disabled={busy || (!tool.enabled && !!tool.blocked)}
         onClick={() => run("PATCH", { enabled: !tool.enabled })}>
         <span />{tool.enabled ? "On" : "Off"}
       </button>
     </div>
     {tool.description && <p>{tool.description}</p>}
     {tool.blocked && <p className="tool-note">{tool.blocked}</p>}
-    {tool.local_only && <p>Local test only · Agent switch locked</p>}
+    {tool.local_only && <p>Local tool · enabling it allows agents and connected channels to call this loopback service.</p>}
     {tool.can_detect && !mode && <p>Detection sends one {op.method} to <code>{tool.destination}{op.path}</code></p>}
     <div className="tool-actions">
       <button disabled={busy} onClick={() => show("edit")}>Edit</button>
@@ -295,7 +306,7 @@ function ToolRow({ tool, op, update }) {
     </form>}
     {(mode === "test" || mode === "preview" || (mode === "detect" && fields.length > 0)) && <form onSubmit={test}>
       {mode === "preview" ? <p>Validate only. Use synthetic inputs. No request will reach the external API.</p> :
-        <p>Send {op.method} to {tool.destination}{op.path}{op.method === "POST" && " · May use API credits"}</p>}
+        <p>{tool.local_only ? "Send local test request" : "Send " + op.method} to {tool.destination}{op.path}{!tool.local_only && op.method !== "GET" && " · May change upstream data (POST may use API credits)"}{tool.local_only && op.method !== "GET" && " · May change local test data"}</p>}
       {fields.map(p => {
         const key = p.in + "." + p.name;
         const choices = p.schema.enum || (p.schema.type === "boolean" ? ["true", "false"] : null);
@@ -312,8 +323,8 @@ function ToolRow({ tool, op, update }) {
               min={p.schema.minimum} max={p.schema.maximum} step={p.schema.type === "integer" ? "1" : "any"} />}
         </label>;
       })}
-      <button disabled={busy}>{mode === "preview" ? "Validate request" : mode === "detect" ? "Send " + op.method + " and detect" : "Run test"}</button>
-      {result?.sent === false ? <><p>Valid request · Nothing sent</p><pre>{JSON.stringify(result, null, 2)}</pre></> : result && <><p>Validated response · {result.elapsed_ms} ms</p><pre>{JSON.stringify(result.result, null, 2)}</pre></>}
+      <button disabled={busy}>{mode === "preview" ? "Validate request" : mode === "detect" ? "Send " + op.method + " and detect" : tool.local_only ? "Run local test" : "Run test"}</button>
+      {result?.sent === false ? <><p>Valid request · Nothing sent</p><pre>{JSON.stringify(result, null, 2)}</pre></> : result && <><p>{tool.local_only ? "Local request completed · HTTP " + result.status_code : "Validated response"} · {result.elapsed_ms} ms</p><pre>{JSON.stringify(result.result, null, 2)}</pre></>}
     </form>}
     {mode === "delete" && <div>
       <p>Delete {tool.name} and its credential from this revision? The external API is unchanged. This cannot be undone.</p>
@@ -336,7 +347,7 @@ export default function Tools({ record, spec }) {
 
   return <section className="tool-panel">
     <h2>Tools</h2>
-    <p>Test connected reads even when their switches are off. Preview writes without sending them. Switches control availability to agents across the workspace.</p>
+    <p>Tests send the selected operation to the configured API and may change its data. The tool switch controls availability to assigned agents across enabled channels.</p>
     {rows && <Connection key={rows.map(t => t.revision).join("-")} rows={rows} record={record} spec={spec} onSave={setRows} />}
     {error ? <p role="alert">{error}</p> : !rows ? <p>Loading tools…</p> :
       rows.length === 0 ? <p>No tools remain in this revision.</p> :

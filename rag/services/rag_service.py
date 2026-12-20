@@ -4,6 +4,7 @@ from langchain_core.documents import Document
 from rag.managers.embeddings_manager import EmbeddingManager
 from rag.managers.vector_store import VectorStoreManager
 from rag.managers.llm_manager import LLMManager
+from rag.managers.model_service import service_ready
 from rag.prompt_manager import PromptManager
 
 from rag.retriever import Retriever
@@ -62,6 +63,10 @@ class RAGService:
         if self.rag_pipeline is None:
             return False
         for manager in (self.embedding_manager, self.llm_manager):
+            if manager.managed:
+                if not service_ready(manager):
+                    return False
+                continue
             if manager.process is None or manager.process.poll() is not None:
                 return False
             try:

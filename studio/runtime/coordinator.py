@@ -238,7 +238,7 @@ def coordinate(db, company, manager, question, steps, deadline, *, allowed_agent
             return agent["id"] in allowed_agents and allowed_agents[agent["id"]] in (None, agent["revision"])
 
         routes = [r for r in routes if permitted(r.first.agent) and (not r.second or permitted(r.second.agent))]
-        knowledge = [a for a in knowledge if binding and allowed_agents.get(a["id"]) == a["revision"]]
+        knowledge = [a for a in knowledge if allowed_agents.get(a["id"]) == a["revision"]]
     match = named_document(db, company, knowledge, question)
     db.rollback()
     if match:
@@ -297,13 +297,24 @@ def coordinate(db, company, manager, question, steps, deadline, *, allowed_agent
     return reply(manager, question, route.second or route.first, result, deadline)
 
 
-def run(db, company, manager, request, *, allowed_agents=None, channel="private-dashboard", sender_key=None, binding=None, rag=None):
+def run(db, company, manager, request, *, allowed_agents=None, channel="private-dashboard", sender_key=None,
+        binding=None, rag=None, selected_agent=None):
     start = monotonic()
     if SENSITIVE.search(request.message):
         raise HTTPException(422, "Remove credentials from your question.")
     if channel != CHANNEL and (channel not in ("whatsapp", "website") or not sender_key or not binding or not allowed_agents):
         raise HTTPException(403, "Channel unavailable.")
-    conversation_id, context = conversation(db, company, request.conversation_id, channel, sender_key)
+    conversation_scope = channel
+    if selected_agent is not None:
+        if channel != CHANNEL or allowed_agents is not None:
+            raise HTTPException(403, "Agent selection unavailable.")
+        allowed_agents = {a["id"]: a["revision"] for a in published_agents(db, company)
+                          if a["id"] == str(selected_agent)}
+        if not allowed_agents:
+            raise HTTPException(404, "Published agent unavailable. Refresh Agent Studio.")
+        # Each private specialist has a distinct conversation namespace.
+        conversation_scope = selected_agent.hex
+    conversation_id, context = conversation(db, company, request.conversation_id, conversation_scope, sender_key)
     question = (context + "\n" + request.message).strip()
     run_id = uuid4()
     db.add(Run(id=run_id, company_id=company, conversation_id=conversation_id,

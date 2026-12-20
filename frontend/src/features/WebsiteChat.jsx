@@ -25,6 +25,7 @@ export default function WebsiteChat() {
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [review, setReview] = useState(false);
   const base = scriptOrigin(host);
   const snippet = id && base ? '<script src="' + base + '/widget/widget.js" data-deployment-id="' + id + '" referrerpolicy="origin" defer></script>' : "";
   const [r, g, b] = form.accent.slice(1).match(/../g).map(x => parseInt(x, 16));
@@ -42,8 +43,7 @@ export default function WebsiteChat() {
     setId(data.id);
     setReady(true);
     setDirty(false);
-    if (Object.keys(saved.agents).length !== Object.keys(current).length)
-      setError("Some agents changed or were paused. Review the switches and save again.");
+    setReview(Object.keys(saved.agents).length !== Object.keys(current).length);
   }
 
   useEffect(() => {
@@ -108,11 +108,12 @@ export default function WebsiteChat() {
           <label>Routing<select value={form.mode} onChange={e => change({ mode: e.target.value, agents: {} })}>
             <option value="supervisor">AI Supervisor</option><option value="single">One agent</option></select></label>
           <div><h3>Visitor access</h3><p>Only enable agents whose documents and API results are safe for anyone to see.</p>
+            {review && <p className="review-notice" role="alert">Some agents changed or were paused. Review the switches below and save website settings to update visitor access.</p>}
             {agents.map(agent => <label key={agent.id} className="web-row">
               <span>{agent.name}<small>{agent.documents} documents · {agent.tools} tools</small></span>
               <input type="checkbox" role="switch" checked={!!form.agents[agent.id]} onChange={e => toggle(agent, e.target.checked)} />
             </label>)}
-            {!agents.length && <p>Publish an agent with indexed files or enabled read tools in Agent Studio.</p>}
+            {!agents.length && <p>Publish an agent with indexed files or enabled tools in Agent Studio.</p>}
           </div>
           <h3>Appearance</h3>
           <label>Chat name<input required maxLength={60} value={form.title} onChange={e => change({ title: e.target.value })} /></label>

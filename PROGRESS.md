@@ -1,8 +1,88 @@
 # Support Studio progress
 
+2026-12-20 21:25 IST — Amplify preview, partial. Several minutes of the final hour spent on frontend/demo, npm script, lint exclusions and operator notes. Build and lint passed. Chrome selected the sample POST from the initial GET. Three-file ZIP checked against local settings of 12+ characters. No AWS console session or configured CLI available to publish. Remaining deadline unconfirmed. No resources created.
+
+## 2026-12-20 · Private frontend deployment
+
+About four minutes in the revised one-hour window. Reserve recording time now. Added deploy/dashboard.py and deploy/systemd/studio-dashboard.service. Lint and production build passed. Deployed approved Picker client settings in the private bundle. Verified exact assets through the local SSH tunnel twice, API readiness and missing-session denial. Fixed missing-path 500 responses using Starlette exception handling. Root 200, missing paths and configuration probe 404, foreign host 400. Five services active. Browser session, Picker, public HTTPS and live channels unverified.
+
+## 2026-12-20 · Private EC2 FastAPI
+
+About four minutes. Confirm remaining submission time separately. Verified matching 19 tables, 85 rows and RAG files before startup. Uploaded backend sources only and separately installed the four authorized settings in a root-only service file via pinned SSH. Added deploy/systemd/studio-api.service and the missing ONNX runtime pin in requirements.txt. Updated operator and verification notes. Ubuntu Python 3.12 dependency check passed. Verified three OCR files against laptop checksums with appropriate privileges after the first check lacked directory access. Prepared tokenizer cache and preserved pre-start RAG snapshot.
+
+Storage and credential preflight passed. API bound only to loopback, returned readiness 200 after startup and restart, dashboard reads without session 401 and forwarded management request 403. Widget script 200. Linux Chroma reopened 25 chunks, scoped retrieval returned three matches and foreign scope returned none on a copy with real EC2 embeddings. About 1.8 GiB available after startup. All four services active. No published agent or WhatsApp connection. Webhook unavailable (503). No frontend, public deployment, external delivery or live chat tested. Direct systemd deployment on the existing host, no Docker packaging.
+
+## 2026-12-20 · Private Qwen services on EC2
+
+About ten minutes including timed CPU runs. Recheck submission deadline before further deployment. Official pinned Qwen downloads matched local SHA-256 checksums. Verified llama.cpp Ubuntu x64 b13548 archive digest and installed the runtime and libgomp1. Two private systemd services started, enabled and verified after restart in about 15 seconds. Added deploy/systemd units, rag/managers/model_service.py, opt-in manager and RAG readiness changes, tests/test_workspace.py and operator, architecture and test notes.
+
+Synthetic routing benchmark with repeated short prompts got 20/20 exact responses per condition. Median and p95 seconds were 8.10 and 10.96 for one client, 14.88 and 24.62 for two. Other checks overlapped the timings. Peak service memory was about 3.86 and 1.43 GiB with about 1.8 GiB available at the end. Full backend and OCR memory unproven. The actual local clients over a temporary SSH tunnel verified streaming, 1024-dimensional embeddings, scoped synthetic Chroma/BM25 retrieval and removal. A simplified supervisor prompt missed an exact match. With the runtime catalog shape, both routes and evidence selection were correct. The document choice produced two extra arguments that the coordinator discards. No real API execution or customer inputs. No persistent tunnels.
+
+21 focused local tests passed. Isolated broader suite with three missing examples supplied from HEAD only in the temporary copy passed 106, skipped 6 and emitted one Google SDK warning. Backend and UI still await deployment. No real channel or native restored-index acceptance claimed.
+
+## 2026-12-20 · Authorized EC2 RAG migration
+
+About four minutes for copy and checks. Remaining submission time unconfirmed. Initial read locks refused an active Chroma writer. After the operator stopped the backend, verified a Windows DPAPI backup outside the repository and transferred the six files and empty uploads directory by pinned SSH as the service account. All 2,029,732 bytes matched before and after promotion. Both SQLite integrity checks passed. The registry and 25 indexed chunks matched the cloud PostgreSQL source and owning agent. Chroma 1.5.9 opened an isolated read-back copy locally. A stored vector returned three scoped matches and zero for an unrelated agent. Verified the SSH table listing returns 19 tables. No model calls, cloud runtime startup or continuous synchronization. Linux retrieval and end-to-end grounding remain pending.
+
+## 2026-12-20 · Authorized PostgreSQL migration to EC2
+
+About four minutes. Deadline remaining unconfirmed. Saved and decrypted a Windows account-protected custom dump for verification. Streamed it over host-verified SSH into a separate PostgreSQL database, restored in one transaction, compared per-table row digests, checked constraints and Alembic head, and promoted by transactional rename. Retained the former empty destination. All 19 tables and 85 rows matched the unchanged laptop database again after promotion. Verified local socket access. No public database endpoint, runtime switch, ongoing replication, RAG transfer or application key installation. Encrypted credential columns are included. Cloud decryption and end-to-end checks remain pending.
+
+## 2026-12-20 · Private PostgreSQL on EC2
+
+About five minutes for SSH and database setup. Remaining submission time unconfirmed. Removed an explicit sandbox read grant on the Windows key. The user chose the existing Ubuntu EC2 host instead of RDS. Installed PostgreSQL 18 from the signed PGDG repository to match local major version. Corrected an initially double-quoted listen setting. Verified startup, restart, local peer access, denied access as a different OS user, no TCP listener and a rolled-back write with zero public tables remaining. Updated tasks, architecture and operator notes. No live records, keys, models or application files transferred. Source selection and off-host backup remain open.
+
+## 2026-12-20 · Drive disconnect
+
+About four minutes of local work. Actual submission time remaining needs a fresh clock check. Preserve the 90-minute recording reserve. Updated app.py, frontend/src/App.jsx and workspace.css, studio/storage_check.py, tests/test_workspace.py and operator, architecture and test notes. No migration. Lint and production build passed. 18 workspace tests passed, plus 4 targeted runs on disposable PostgreSQL, with a Google SDK Python warning. Isolated Chrome at desktop and phone widths verified cancel, error and successful retry with a simulated backend. No live Google access, user credential changes or EC2 deployment. User reports launching EC2.
+
+## 2026-12-20 · T07/T13 storage preparation
+
+Approximately six minutes against the earlier 4h40 estimate. Preserve at least 90 minutes for submission. Added rag/storage.py, studio/storage_check.py, tests/test_storage.py and updated the upload scanner, registry, vector manager, README, architecture, tasks and test plan. No new dependencies or schema changes.
+
+The sandbox initially blocked initdb. Disposable loopback PostgreSQL 18 rerun passed 26 storage, baseline and workspace tests with one SDK warning. A strengthened scoped retrieval check passed in the two-test RAG rerun. Real Chroma and BM25 used synthetic embeddings. The test restored synthetic records into a second database and checked credential readability and wrong-key rejection. Local read-only inventory passed integrity and revision checks. The configured dataset lacks a published agent and WhatsApp binding for the earlier demo. Confirm the intended source before cutover. No AWS resources yet, no live copy, model run, provider checks or deployment.
+
+## 2026-12-20 · API Hub and Agent Studio follow-up
+
+Approximately five minutes of the revised submission window, leaving about 4h40 by the earlier estimate. Preserve the recording reserve. Updated App.jsx, ApiHub and AgentStudio JSX/CSS, the dashboard test selector and workspace deletion coverage. Existing deletion semantics apply, including loss of the WhatsApp connection and delivery history if its owning agent is deleted. Reassign first to preserve them.
+
+Lint and production build passed. All 17 workspace tests passed with a Google SDK Python version warning. Isolated Chrome at desktop and phone widths verified the API Hub layout and simulated cancel, failed delete, retry and deletion down to zero agents. No live data changed. Full opt-in dashboard test was not rerun with the missing example files.
+
+## 2026-12-20 · Submission UI and WhatsApp disconnect
+
+Estimated 15 minutes of work against the revised five-hour window, leaving roughly 4h45 at this checkpoint. Protect 90 minutes for the video and submission. Earlier schedules are historical.
+
+Updated frontend/index.html, App.jsx, workspace.css and the Tools, AgentStudio and WebsiteChat views for responsive navigation, publication status, chat selection and channel review. Added private disconnect in app.py and studio/channels/whatsapp.py with regression coverage in tests/test_workspace.py. Added DEMO_3_MIN.md and updated operator, architecture and test notes.
+
+Frontend lint and build passed. Isolated Chrome with synthetic responses opened all seven tabs without horizontal overflow at 1348 and 390 CSS pixels and exercised cancel and confirm. Focused tests passed (23). Isolated full suite passed 101 with 5 skipped and one warning. Three locally deleted example files were supplied from HEAD only in the temporary copy. A checkout without those fixtures cannot reproduce that run directly. No live provider checks, database migration, cloud changes, video export or submission. T09 live acceptance and T13–T15 remain open.
+
+## Hackathon deployment planning
+
+Added HACKATHON_PLAN.md and linked TASKS.md. About two minutes of planning. Remaining build time and eligible AWS credits are unconfirmed. Three deleted example fixtures affect regression runs. No application, database or infrastructure changes. No tests run for this documentation task.
+
+## T05 individual Test Chat
+
+Changed App.jsx and runtime routes and coordinator to scope published-agent tests to a single revision. Added coverage in tests/test_runtime.py. Runtime, website and WhatsApp suites passed 17 with three optional local model skips in 26 seconds. ESLint and Vite build passed. The API used a temporary HTTPS service with scripted routing and simulated knowledge. No live provider or browser verification. Within T05, roughly three minutes of work, remaining deadline unconfirmed.
+
+## T04 local tool publication
+
+Removed the extra loopback denial in `studio/agents/service.py`. The lifecycle case in `tests/test_agents.py` now covers local and HTTPS configurations, disabled tools, stale versions, publication and discovery. Agent and runtime suites passed 16 with three optional skips in 17 seconds. Within T04, remaining budget unconfirmed. No user settings changed. Streaming responses remain unsupported.
+
+## T03 local chat timeout
+
+- Local dashboard POST tests now wait up to 90 seconds. Agent and HTTPS deadlines remain eight seconds. Transport errors distinguish HTTP failures and event streams without exposing payloads.
+- Tool and runtime suites passed 37 with 3 skips in 41 seconds. Synthetic loopback cases covered an 8.5-second reply, HTTP 422 and event streaming, each with one request. The original 502 remains unidentified. No user POST was replayed. Within T03, remaining elapsed budget unconfirmed.
+
 **Baseline recorded 19 December 2026 · branch main · application revision a5095be**
 
 **Status** - Website Chat verified on separate local origins. Local migration 0009 applied. Restart FastAPI and refresh the dashboard. No public deployment or enabled customer site.
+
+## REST operation execution and switch permissions | 20 December 2026
+
+- Dashboard tests now send configured GET, POST, PUT, PATCH and DELETE requests to the selected upstream using the saved credential. A test request may modify upstream data; testing itself does not enable an operation.
+- Enabled tools can be assigned to published agents, including local loopback tools. Runtime dispatch requires the tool switch, agent assignment and deployment/channel grant. There is no separate approval gate in this MVP.
+- Synthetic loopback tests exercised all five REST methods with API-key and bearer authentication. Synthetic HTTPS tests verified dashboard live-write dispatch and an enabled agent POST. No user API or live external provider was called; no migration or database update was made.
+- Verification: 95 passed, 5 skipped, one upstream Python compatibility warning; frontend ESLint and Vite production build passed. Skipped tests are optional provider/model cases. `git diff --check` passed. No database migration or live external request was made.
 
 [Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
 
@@ -11,9 +91,9 @@
 | State | Items |
 |---|---|
 | Verified complete | T00 audit, T01 baseline, T02 API Hub, WhatsApp ownership repair, T03 tools, T04 Agent Studio, T05 supervisor and T08 website chat for public reads. |
-| In progress | T09 read-only routing slice verified ahead of T06. Full channel acceptance remains open. |
-| Next recommended | User verification on a local website. Public deployment requires a separate host decision. |
-| Pending P0 | T06, T07, remaining T09 and T12–T15. Existing components still need their task-specific acceptance tests. |
+| In progress | T09 routing slice verified with switch-based tool permissions. Full channel acceptance remains open. |
+| Next recommended | User verification of enabled and disabled assigned tools on a local website. Public deployment requires a separate host decision. |
+| Pending P0 | T07, remaining T09 and T12 through T15. T06 approval UI is superseded by switch-based tool permissions. Existing components still need their task-specific acceptance tests. |
 | Conditional P1 | T10 dependency suggestions and T11 cards/tables only after P0 is stable. |
 | Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
 
@@ -117,7 +197,7 @@
 - Added the versioned compiler, application controls, operator approval CLI, encrypted tool credential references, read policy and TLS transport. Updated app registration, API Hub imports, ORM, migration 0004, frontend tools, requirements, fixtures, tests and operator guidance. Pinned already-installed h11 for direct TLS connections.
 - Two runs passed all 58 tests on disposable PostgreSQL with Chrome and a temporary Vite build. Lint passed. Chrome saved an import, reloaded, toggled a fixture-approved GET on and off, then confirmed deletion. Isolated test servers verified bearer and API-key GETs over TLS with path and query arguments. Test wiring supplied loopback sockets and synthetic DNS. Denials, timeouts, changed DNS answers, redirects, response validation, stale revisions and workspace isolation were checked. No external application, Meta, Google or hosted model was contacted.
 - Created a local encrypted backup in ignored `data/backups/`, restored it into a disposable cluster and rehearsed migration 0004. Applied the authorized migration to the local database after checking the catalog matched. Verified three disabled unbound tools, zero credentials and all managed table probes after commit. No application restart. Existing Google SDK support warning remains.
-- No third-party endpoint is authorized or verified. The samples are fictional. Per-agent permissions, write approvals and deployment network controls remain separate gates.
+- No user third-party endpoint is verified in this change. The samples are fictional. Per-agent permissions and deployment network controls remain separate gates.
 
 ## WhatsApp ownership repair · 19 December 2026
 

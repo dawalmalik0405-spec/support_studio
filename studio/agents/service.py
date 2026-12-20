@@ -53,7 +53,7 @@ def tools(db, company, ids=None, *, lock=False):
         state = describe(tool, api.definition, op, credential)
         if not state["eligible"]:
             continue
-        reason = state["blocked"] or ("Local testing only" if state["local_only"] else "")
+        reason = state["blocked"]
         if not tool.enabled and not reason:
             reason = "Off in API Hub"
         result[str(tool.id)] = dict(id=str(tool.id), name=tool.name, revision=tool.revision,

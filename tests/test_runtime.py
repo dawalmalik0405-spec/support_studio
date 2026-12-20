@@ -76,6 +76,34 @@ def plan(monkeypatch, number=3, **fields):
     return mock
 
 
+def test_selected_agent(client, pair, policy_agent, client_factory, monkeypatch):
+    first, second, link = pair
+    assert client.post("/runtime/handoffs", json=link).status_code == 201
+    agent = link["consumer"].split(":")[0]
+    other = client_factory()
+    other.post("/workspace/bootstrap")
+    payload = {"message": "Check availability", "agent_id": agent}
+    assert other.post("/runtime/chat", json=payload).status_code == 404
+    proposal = plan(monkeypatch, number=1)
+    missing = ask(client, **payload)
+    assert missing["status"] == "clarify"
+    assert len(proposal.await_args.args[3]["routes"]) == 1
+    thread = missing["conversation_id"]
+    for scope in ({}, {"agent_id": policy_agent}):
+        assert client.post("/runtime/chat", json=dict(message="42", conversation_id=thread, **scope)).status_code == 404
+    plan(monkeypatch, number=1, **{"path.id": "42"})
+    result = ask(client, "42", agent_id=agent, conversation_id=thread)
+    assert result["status"] == "success" and result["steps"][0]["agent_id"] == agent
+    assert not first.hits and second.hits == [("/availability/42", True)]
+    plan(monkeypatch, number=1)
+    result = ask(client, "What is the return policy?", agent_id=policy_agent)
+    assert result["answer"] == "Within 14 days."
+    assert result["steps"][0]["kind"] == "knowledge"
+    assert client.post("/agent-studio/" + agent + "/status", json=dict(revision=2, action="pause")).status_code == 200
+    assert client.post("/runtime/chat", json=payload).status_code == 404
+    assert len(second.hits) == 1
+
+
 def test_handoff(client, pair, client_factory, sessions, monkeypatch):
     a, b, link = pair
     other = client_factory()
@@ -175,6 +203,54 @@ def test_search(client, applications, service, monkeypatch):
     assert server.payloads == [("application/json", {"query": "flowers"})]
     assert server.expected not in str(mock.await_args_list)
     assert result["status"] == "success" and "Spring planting" in result["answer"], result["answer"]
+
+
+def test_enabled_agent_executes_live_create(client, applications, service, monkeypatch):
+    client.post("/workspace/bootstrap")
+    service.llm_manager = LLMManager()
+    server = applications["library.invalid"]
+    server.header = "Authorization"
+    key = secrets.token_hex()
+    server.expected = "Bearer " + key
+    server.status = 201
+    server.body = b'{"status":"created"}'
+    request_schema = {"type": "object", "required": ["name"],
+                      "properties": {"name": {"type": "string", "minLength": 1}}}
+    output_schema = {"type": "object", "required": ["status"],
+                     "properties": {"status": {"type": "string"}}}
+    spec = {"openapi": "3.0.3", "info": {"title": "Create item", "version": "1"},
+            "servers": [{"url": "https://library.invalid"}],
+            "security": [{"bearerAuth": []}],
+            "components": {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
+            "paths": {"/items": {"post": {"operationId": "createItem", "requestBody": {
+                "required": True, "content": {"application/json": {"schema": request_schema}}},
+                "responses": {"201": {"description": "Created", "content": {
+                    "application/json": {"schema": output_schema}}}}}}}}
+    saved = client.post("/api-hub/imports", json=spec).json()
+    catalog = "/tools/catalog/" + saved["id"]
+    tool = client.get(catalog).json()[0]
+    connected = client.put(catalog + "/connection", json={
+        "base": "https://library.invalid", "revisions": {tool["id"]: tool["revision"]},
+        "credentials": {"bearerAuth": key},
+    })
+    assert connected.status_code == 200
+    tool = connected.json()[0]
+    assert not tool["enabled"]
+    tool = client.patch("/tools/" + tool["id"], json={
+        "enabled": True, "revision": tool["revision"]}).json()
+    agent = client.post("/agent-studio", json={
+        "name": "Creator", "revision": 0, "responsibilities": "Create test items",
+        "instructions": "Use the assigned create operation.",
+        "tool_versions": {tool["id"]: tool["revision"]},
+    }).json()
+    published = client.post("/agent-studio/" + agent["id"] + "/status", json={
+        "revision": agent["revision"], "action": "publish"})
+    assert published.status_code == 200
+    plan(monkeypatch, number=1, **{"body.name": "Synthetic item"})
+    result = ask(client, "Create a synthetic item")
+    assert result["status"] == "success"
+    assert server.methods == ["POST"]
+    assert server.payloads == [("application/json", {"name": "Synthetic item"})]
 
 
 @pytest.mark.skipif(not os.getenv("STUDIO_TEST_QWEN"), reason="Requires the local llama.cpp service")

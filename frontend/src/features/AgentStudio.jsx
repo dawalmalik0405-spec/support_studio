@@ -14,13 +14,14 @@ async function request(path = "", method = "GET", data, signal) {
   return result;
 }
 
-export default function AgentStudio({ selectedId, onSaved, navigate }) {
+export default function AgentStudio({ selectedId, onSaved, onDelete, navigate }) {
   const [catalog, setCatalog] = useState(null);
   const [draft, setDraft] = useState(blank);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [deletion, setDeletion] = useState(null);
   const [initialId] = useState(selectedId);
 
   useEffect(() => {
@@ -35,6 +36,7 @@ export default function AgentStudio({ selectedId, onSaved, navigate }) {
 
   function select(next) {
     if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    setDeletion(null);
     setDraft(next);
     setDirty(!next.id && !!next.name);
     setError("");
@@ -42,13 +44,38 @@ export default function AgentStudio({ selectedId, onSaved, navigate }) {
   }
 
   function change(values) {
+    setDeletion(null);
     setDraft({ ...draft, ...values });
     setDirty(true);
     setNotice("");
     setError("");
   }
 
+  async function removeAgent() {
+    const saved = catalog.agents.find(a => a.id === draft.id);
+    if (!saved || busy) return;
+    setBusy(true);
+    try {
+      const result = await onDelete(saved);
+      if (!result) return;
+      setError("");
+      setNotice("");
+      if (result.error) {
+        setDeletion({ error: result.error });
+        return;
+      }
+      const agents = catalog.agents.filter(a => a.id !== saved.id);
+      setCatalog({ ...catalog, agents, sources: catalog.sources.filter(s => s.agent_id !== saved.id) });
+      setDraft(agents.find(a => a.id === selectedId) || agents[0] || blank);
+      setDirty(false);
+      setDeletion({ message: `Deleted ${saved.name}.` });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(action) {
+    setDeletion(null);
     const { id, revision, name, description, tone, instructions, responsibilities, tool_versions, source_ids } = draft;
     if (action === "save" && draft.status === "published" &&
         !window.confirm("Saving returns this agent to draft and stops new replies until you publish again. Continue?")) return;
@@ -106,8 +133,15 @@ export default function AgentStudio({ selectedId, onSaved, navigate }) {
       </aside>
       <form className="dashboard-panel agent-form" onSubmit={e => { e.preventDefault(); submit("save"); }}>
         <div className="studio-line"><h2>{draft.id ? "Edit agent" : "New agent"}</h2>
-          <span className="studio-state">{dirty ? "Unsaved changes" : draft.status}{draft.revision > 0 && " · v" + draft.revision}</span>
+          <div className="studio-actions">
+            <span className="studio-state">{dirty ? "Unsaved changes" : draft.status}{draft.revision > 0 && " · v" + draft.revision}</span>
+            {draft.id && <button type="button" className="button studio-delete" disabled={busy} onClick={removeAgent}>
+              <svg aria-hidden="true" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
+              Delete agent
+            </button>}
+          </div>
         </div>
+        {deletion && <p role={deletion.error ? "alert" : "status"} className={`agent-form-feedback ${deletion.error ? "error" : "success"}`}>{deletion.error || deletion.message}</p>}
         <fieldset disabled={busy}>
           <div className="studio-pair">
             <label>Agent name<input name="name" required maxLength={255} value={draft.name} onChange={e => change({ name: e.target.value })} /></label>
@@ -125,7 +159,7 @@ export default function AgentStudio({ selectedId, onSaved, navigate }) {
               const assigned = !!versions[t.id];
               const stale = assigned && versions[t.id] !== t.revision;
               return <div className="tool-row studio-line" key={t.id}>
-                <div><strong>{t.name}</strong><code>{t.method} {t.path}</code>
+                <div><strong>{t.name}</strong><code><span className="method-tag" data-method={t.method}>{t.method}</span> {t.path}</code>
                   <small>{t.api} · Revision {t.api_revision} · Tool v{t.revision}</small>
                   {t.blocked && <small className="tool-note">{t.blocked}</small>}
                   {stale && <small className="tool-note">Tool changed. Switch off and on to accept this version.</small>}
@@ -139,7 +173,7 @@ export default function AgentStudio({ selectedId, onSaved, navigate }) {
                   }}><span />{assigned ? "On" : "Off"}</button>
               </div>;
             })}
-            {!catalog.tools.length && <p>No supported read tools. Import an API in API Hub.</p>}
+            {!catalog.tools.length && <p>No supported tools. Import an API in API Hub.</p>}
             {!!missing.length && <button type="button" className="text-button" onClick={() => change({
               tool_versions: Object.fromEntries(Object.entries(versions).filter(([id]) => !missing.includes(id)))
             })}>Remove {missing.length} unavailable tools</button>}
@@ -169,7 +203,7 @@ export default function AgentStudio({ selectedId, onSaved, navigate }) {
             <button className="button button-secondary" type="button" disabled={busy || !ready}
               onClick={() => submit("publish")}>{draft.status === "paused" ? "Republish" : "Publish"}</button>}
           {draft.id && <button type="button" disabled={busy || dirty} className="text-button"
-            onClick={() => navigate("agents", draft.id)}>Test knowledge →</button>}
+            onClick={() => navigate("agents", draft.id)}>{published ? "Test agent" : "Test knowledge"} →</button>}
         </div>
       </form>
     </div>

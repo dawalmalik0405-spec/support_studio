@@ -2,12 +2,12 @@
 
 import sqlite3
 from pathlib import Path
+from rag.storage import storage_root
 
 
 class DocumentRegistry:
     def __init__(self, db_path=None):
-        base_dir = Path(__file__).resolve().parent.parent
-        self.db_path = Path(db_path or base_dir / "data" / "documents.sqlite3")
+        self.db_path = Path(db_path or storage_root() / "data" / "documents.sqlite3")
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.execute(

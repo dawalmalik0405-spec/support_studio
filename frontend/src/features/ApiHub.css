@@ -4,8 +4,24 @@
 .hub-grid h3 { font-size: 13px; margin: 16px 0 8px; }
 .hub-grid p, .hub-grid small { font-size: 13px; line-height: 1.6; color: #56665b; }
 .hub-grid [role=alert] { background: #fff3ee; color: #8e321b; padding: 12px; border-radius: 8px; }
-.hub-grid input { width: 100%; padding: 18px 12px; margin-bottom: 28px; border: 1px dashed #aac4b3; border-radius: 10px; }
-.hub-grid input::file-selector-button, .hub-record { cursor: pointer; padding: 10px; color: var(--green-dark); background: var(--green-soft); border: none; border-radius: 7px; font-weight: 600; }
+.hub-grid > .dashboard-panel { padding: clamp(16px, 2vw, 24px); }
+.hub-upload { position: relative; display: grid; justify-items: center; gap: 6px; padding: 22px 8px; margin-top: 16px; border: 1px dashed #8ab7a5; background: #f6fbf8; color: var(--green); border-radius: 12px; font-size: 14px; text-align: center; }
+.hub-upload:hover, .hub-upload:focus-within { background: var(--green-soft); outline: 2px solid var(--green); }
+.hub-upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.hub-upload + p { text-align: center; font-size: 12px; margin: 9px 0 22px; }
+.hub-heading, .hub-library, .hub-grid .hub-record { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hub-heading { flex-wrap: wrap; padding-bottom: 16px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.hub-grid .hub-library { padding: 20px 0 6px; border-top: 1px solid var(--line); font-size: 15px; }
+.hub-library span { font-size: 12px; background: var(--green-soft); padding: 3px 8px; border-radius: 12px; }
+.hub-grid .hub-record { font-size: 14px; padding: 13px; background: white; border: 1px solid var(--line); overflow-wrap: anywhere; }
+.hub-grid .hub-record small { flex: none; font-size: 12px; font-weight: 500; color: inherit; }
+.hub-grid .hub-record:is(:hover,[aria-pressed=true]) { background: var(--green-soft); border-color: #83b9a4; color: var(--green-dark); }
+.hub-empty { display: grid; justify-items: center; align-content: center; min-height: 300px; text-align: center; }
+.hub-empty svg { background: var(--green-soft); color: var(--green); border-radius: 16px; padding: 13px; }
+.hub-empty h3 { font-size: 19px; letter-spacing: -.45px; }
+.hub-empty p { margin: 0 0 18px; max-width: 42ch; font-size: 14px; }
+.hub-empty .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.hub-record { cursor: pointer; padding: 10px; color: var(--green-dark); background: var(--green-soft); border: none; border-radius: 7px; font-weight: 600; }
 .hub-record { display: block; width: 100%; text-align: left; margin-top: 8px; }
 .hub-record[aria-pressed=true], .hub-record:hover { background: var(--green-dark); color: white; }
 .hub-grid details { border-top: 1px solid var(--line); font-size: 14px; }

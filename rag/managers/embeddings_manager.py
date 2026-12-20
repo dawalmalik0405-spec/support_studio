@@ -4,6 +4,7 @@ from pathlib import Path
 
 import requests
 from langchain_openai import OpenAIEmbeddings
+from rag.managers.model_service import managed_models, wait_for_service
 
 
 class EmbeddingManager:
@@ -17,6 +18,7 @@ class EmbeddingManager:
         self.SERVER_URL = "http://127.0.0.1:8081"
 
         self.process = None
+        self.managed = managed_models()
 
         self.embeddings = OpenAIEmbeddings(
             model="Qwen3-Embedding-0.6B-Q8_0.gguf",
@@ -25,6 +27,8 @@ class EmbeddingManager:
         )
 
     def start(self):
+        if self.managed:
+            return wait_for_service(self)
 
         self.process = subprocess.Popen(
             [

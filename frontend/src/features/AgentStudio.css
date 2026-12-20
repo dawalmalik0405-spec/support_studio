@@ -16,6 +16,8 @@
 .studio-line, .studio-actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
 .studio-line { justify-content:space-between; }
 .studio-line > div { min-width:0; }
+.studio .button.studio-delete { display:inline-flex; align-items:center; gap:6px; color:#a02f21; border:1px solid #efd3ca; background:white; padding:8px 12px; }
+.studio .button.studio-delete:hover { background:#fff3ef; }
 .studio .studio-file { display:flex; gap:10px; align-items:center; margin:12px 0; }
 .studio-file input { width:auto; accent-color:var(--green); }
 .studio-state { border-radius:22px; background:var(--green-soft); padding:6px 12px; color:var(--green-dark); font-size:13px; text-transform:capitalize; }

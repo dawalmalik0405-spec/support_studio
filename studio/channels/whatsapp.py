@@ -3,7 +3,10 @@ import hmac
 from types import SimpleNamespace
 
 from fastapi import HTTPException
+from sqlalchemy import select, update
 
+from data_connection.db_models import WhatsAppConnection, Agent
+from studio.models import WhatsAppEvent
 from studio.agents.service import published_agents
 from studio.runtime.coordinator import run
 
@@ -30,7 +33,28 @@ def settings(db, company, row=None):
                            tool_count=tools, source_count=files))
         if key in saved and (saved[key] == agent["revision"] or (saved[key] is None and tools)):
             selected.append(key)
-    return dict(routing_mode=row.routing_mode if row else "single", allowed_agents=selected, agents=agents)
+    return dict(routing_mode=row.routing_mode if row else "single", allowed_agents=selected, agents=agents,
+                revision=row.updated_at.isoformat() if row else None,
+                needs_review=bool(set(saved) - set(selected)))
+
+
+def disconnect(db, company, revision):
+    row = db.scalar(select(WhatsAppConnection).join(Agent).where(
+        WhatsAppConnection.company_id == company, Agent.company_id == company
+    ).with_for_update(of=WhatsAppConnection))
+    if not row or row.routing_mode == "disconnected":
+        return
+    if row.updated_at.isoformat() != revision:
+        raise HTTPException(409, "WhatsApp settings changed. Reload before disconnecting.")
+    # Preserve the event FK and deduplication keys. Real phone IDs are decimal.
+    row.phone_number_id = "disconnected-" + row.id.hex
+    row.routing_mode = "disconnected"
+    row.allowed_agents = []
+    row.encrypted_access_token = row.encrypted_app_secret = row.encrypted_verify_token = ""
+    db.execute(update(WhatsAppEvent).where(
+        WhatsAppEvent.company_id == company, WhatsAppEvent.connection_id == row.id,
+        WhatsAppEvent.state == "queued").values(state="skipped", encrypted_request=None))
+    db.commit()
 
 
 def save(db, company, row, mode, allowed, document_revisions=None):
@@ -49,9 +73,6 @@ def save(db, company, row, mode, allowed, document_revisions=None):
             for key in sorted(set(allowed))
         ]
     else:
-        expected = {key: active[key]["revision"] for key in allowed if active[key]["source_ids"]}
-        if expected != (document_revisions or {}):
-            raise HTTPException(409, "Agent documents changed. Reload WhatsApp and review the selection.")
         row.allowed_agents = []
     row.routing_mode = mode
 

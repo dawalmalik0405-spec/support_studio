@@ -1,4 +1,4 @@
-from pathlib import Path
+from rag.storage import storage_root
 
 from langchain_chroma import Chroma
 import hashlib
@@ -8,9 +8,7 @@ class VectorStoreManager:
 
     def __init__(self, embedding_manager):
 
-        BASE_DIR = Path(__file__).parent.parent
-
-        self.PERSIST_DIRECTORY = BASE_DIR / "data" / "chroma"
+        self.PERSIST_DIRECTORY = storage_root() / "data" / "chroma"
 
         self.vector_store = Chroma(
             collection_name="rag_documents",

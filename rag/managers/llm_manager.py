@@ -3,6 +3,7 @@ import time
 import requests
 from pathlib import Path
 import json
+from rag.managers.model_service import managed_models, wait_for_service
 
 class LLMManager:
 
@@ -15,10 +16,13 @@ class LLMManager:
       self.SERVER_URL = "http://127.0.0.1:8080"
 
       self.process = None
+      self.managed = managed_models()
 
    
 
     def start(self):
+      if self.managed:
+          return wait_for_service(self)
 
       self.process = subprocess.Popen(
             [

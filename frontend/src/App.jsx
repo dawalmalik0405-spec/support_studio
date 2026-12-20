@@ -5,6 +5,18 @@ import ApiHub from "./features/ApiHub";
 import AgentStudio from "./features/AgentStudio";
 import Handoffs from "./features/Handoffs";
 
+import "./workspace.css";
+
+const navigation = [
+  ["dashboard", "Dashboard", "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"],
+  ["hub", "API Hub", "M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"],
+  ["knowledge", "Knowledge", "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"],
+  ["studio", "Agent Studio", "M12 3v4M7 7h10a4 4 0 0 1 4 4v8H3v-8a4 4 0 0 1 4-4M9 12v2m6-2v2"],
+  ["agents", "Test chat", "M5 18l-2 3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H5M8 9h8m-8 4h5"],
+  ["website", "Website Chat", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18"],
+  ["whatsapp", "WhatsApp", "M4 17a9 9 0 1 1 3 3l-5 2zM8 8q1 7 8 8l1-2-3-1-1 1-3-3 1-1-1-3z"],
+];
+
 const API = import.meta.env.VITE_API_BASE_URL;
 const API_KEY = import.meta.env.VITE_GOOGLE_API_KEY;
 const APP_ID = import.meta.env.VITE_GOOGLE_APP_ID;
@@ -21,6 +33,9 @@ function AgentAvatar({ name, small = false }) {
 
 export default function App() {
   const [connected, setConnected] = useState(false);
+  const [driveRevision, setDriveRevision] = useState(null);
+  const [driveBusy, setDriveBusy] = useState(false);
+  const driveGeneration = useRef(0);
   const [message, setMessage] = useState("Checking connection...");
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [agents, setAgents] = useState([]);
@@ -36,7 +51,7 @@ export default function App() {
   const [page, setPage] = useState("dashboard");
   const [messagesByAgent, setMessagesByAgent] = useState({});
   const [automatic, setAutomatic] = useState(false);
-  const [conversation, setConversation] = useState(null);
+  const [conversations, setConversations] = useState({});
   const [chatInput, setChatInput] = useState("");
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState("");
@@ -44,11 +59,14 @@ export default function App() {
   const [whatsappRoutingMode, setWhatsappRoutingMode] = useState("single");
   const [whatsappAllowedAgents, setWhatsappAllowedAgents] = useState([]);
   const [whatsappPublishedAgents, setWhatsappPublishedAgents] = useState([]);
+  const [showPhoneId, setShowPhoneId] = useState(false);
   const [whatsappPhoneNumberId, setWhatsappPhoneNumberId] = useState("");
   const [whatsappAccessToken, setWhatsappAccessToken] = useState("");
   const [whatsappAppSecret, setWhatsappAppSecret] = useState("");
   const [whatsappVerifyToken, setWhatsappVerifyToken] = useState("");
   const [whatsappConfigured, setWhatsappConfigured] = useState(false);
+  const [whatsappRevision, setWhatsappRevision] = useState(null);
+  const [whatsappReview, setWhatsappReview] = useState(false);
   const [whatsappSaving, setWhatsappSaving] = useState(false);
   const [whatsappMessage, setWhatsappMessage] = useState("");
   const [whatsappError, setWhatsappError] = useState("");
@@ -61,7 +79,8 @@ export default function App() {
   );
   const whatsappAssigned = whatsappConfigured && (whatsappRoutingMode === "supervisor"
     ? whatsappAllowedAgents.includes(selectedAgentId) : whatsappAgentId === selectedAgentId);
-  const chatAgent = automatic ? { id: "supervisor", name: "AI Supervisor", description: "Published knowledge and read tools" } : selectedAgent;
+  const chatAgent = automatic ? { id: "supervisor", name: "AI Supervisor", description: "Published agents and tools" } : selectedAgent;
+  const useRuntime = automatic || selectedAgent?.status === "published";
   const chatKey = chatAgent?.id;
   const chatMessages = useMemo(
     () => messagesByAgent[chatKey] || [],
@@ -114,20 +133,27 @@ export default function App() {
   }, [loadAgentSources]);
 
   const checkConnection = useCallback(async () => {
+    const generation = ++driveGeneration.current;
+    setDriveBusy(true);
     try {
       const response = await fetch(`${API}/google/status`, {
         credentials: "include",
       });
       const data = await response.json();
+      if (generation !== driveGeneration.current) return;
+      if (!response.ok) throw new Error();
+      setDriveRevision(data.revision || null);
       setConnected(data.connected === true);
+      if (!data.connected) setSelectedFiles([]);
       setMessage(
         data.connected
           ? "Google Drive is connected."
           : "Connect your Google account to add knowledge.",
       );
     } catch {
-      setConnected(false);
-      setMessage("Could not reach the FastAPI backend.");
+      if (generation === driveGeneration.current) setMessage("Could not check Google Drive status.");
+    } finally {
+      if (generation === driveGeneration.current) setDriveBusy(false);
     }
   }, []);
 
@@ -150,12 +176,15 @@ export default function App() {
     let cancelled = false;
     (async () => {
       setWhatsappError("");
+      setShowPhoneId(false);
       try {
         const response = await fetch(`${API}/whatsapp/config`, { credentials: "include" });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "Could not load WhatsApp settings.");
         if (cancelled) return;
         setWhatsappConfigured(data.configured === true);
+        setWhatsappRevision(data.revision);
+        setWhatsappReview(data.needs_review);
         setWhatsappAgentId(data.agent_id || selectedAgentId || agents[0]?.id || "");
         setWhatsappPhoneNumberId(data.phone_number_id || "");
         setWhatsappRoutingMode(data.routing_mode || "single");
@@ -242,7 +271,7 @@ export default function App() {
 
   async function deleteAgent(agent) {
     const confirmed = window.confirm(
-      `Delete "${agent.name}"? This removes the agent, its indexed chunks and source records, and its WhatsApp connection if one is assigned. The original Google Drive files will not be deleted.`,
+      `Permanently delete "${agent.name}"? This removes its saved revisions, indexed knowledge and source links. Original Drive files and API tools stay intact.\n\nIf this agent owns the WhatsApp connection, the entire connection and its delivery history will also be deleted. Reassign it first to keep it.`,
     );
     if (!confirmed) return;
 
@@ -254,6 +283,7 @@ export default function App() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not delete agent.");
 
+      if (!data.deleted) throw new Error("Could not confirm agent deletion.");
       const remainingAgents = agents.filter((item) => item.id !== agent.id);
       setAgents(remainingAgents);
       setMessagesByAgent((current) => {
@@ -270,8 +300,10 @@ export default function App() {
         setWhatsappConfigured(false);
       }
       setMessage(`Deleted ${agent.name} and ${data.chunks_deleted} indexed chunk(s).`);
+      return { deleted: true };
     } catch (error) {
       setMessage(error.message || "Could not delete agent.");
+      return { error: error.message || "Could not delete agent." };
     }
   }
 
@@ -279,7 +311,31 @@ export default function App() {
     window.location.href = `${API}/google/login`;
   }
 
+  async function disconnectDrive() {
+    if (!window.confirm("Disconnect Google Drive for this workspace? New file imports and sync will stop. Agents can still answer from indexed documents. Your Google files and Google account permissions stay unchanged.")) return;
+    driveGeneration.current++;
+    setDriveBusy(true);
+    try {
+      const response = await fetch(`${API}/google/connection?revision=${encodeURIComponent(driveRevision)}`, {
+        method: "DELETE", credentials: "include",
+      });
+      const data = await response.json();
+      if (!response.ok || data.connected !== false) {
+        throw new Error(typeof data.detail === "string" ? data.detail : "Could not disconnect Google Drive.");
+      }
+      setConnected(false);
+      setDriveRevision(null);
+      setSelectedFiles([]);
+      setMessage("Google Drive disconnected. Indexed documents are still available to agents.");
+    } catch (error) {
+      setMessage(error.message || "Could not disconnect Google Drive.");
+    } finally {
+      setDriveBusy(false);
+    }
+  }
+
   async function selectFiles() {
+    const generation = driveGeneration.current;
     try {
       if (!API_KEY || !APP_ID) {
         setMessage("Configure the Google API key and project number in frontend/.env, then restart Vite.");
@@ -310,6 +366,7 @@ export default function App() {
       }
 
       window.gapi.load("picker", () => {
+        if (generation !== driveGeneration.current) return;
         const view = new window.google.picker.DocsView(window.google.picker.ViewId.DOCS);
         view.setIncludeFolders(true);
         view.setSelectFolderEnabled(true);
@@ -320,6 +377,7 @@ export default function App() {
           .addView(view)
           .enableFeature(window.google.picker.Feature.MULTISELECT_ENABLED)
           .setCallback((data) => {
+            if (generation !== driveGeneration.current) return;
             if (data.action === window.google.picker.Action.PICKED) {
               const files = data.docs.map((doc) => ({
                 id: doc.id,
@@ -421,15 +479,17 @@ export default function App() {
     const requestAgentId = chatKey;
 
     try {
-      const response = await fetch(automatic ? API + "/runtime/chat" : `${API}/agents/${requestAgentId}/chat`, {
+      const response = await fetch(useRuntime ? API + "/runtime/chat" : `${API}/agents/${requestAgentId}/chat`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: question, conversation_id: automatic ? conversation : undefined }),
+        body: JSON.stringify({ message: question,
+          agent_id: useRuntime && !automatic ? requestAgentId : undefined,
+          conversation_id: useRuntime ? conversations[requestAgentId] : undefined }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || `Chat request failed (${response.status}).`);
-      if (automatic) setConversation(data.conversation_id);
+      if (useRuntime) setConversations(current => ({ ...current, [requestAgentId]: data.conversation_id }));
       setMessagesByAgent((current) => ({
         ...current,
         [requestAgentId]: [
@@ -451,9 +511,38 @@ export default function App() {
   }
 
   function clearCurrentChat() {
-    if (automatic) setConversation(null);
+    setConversations(current => ({ ...current, [chatKey]: null }));
     setMessagesByAgent((current) => ({ ...current, [chatKey]: [] }));
     setChatError("");
+  }
+
+  async function disconnectWhatsapp() {
+    if (!window.confirm("Disconnect WhatsApp? This stops new replies and removes saved credentials. You will need them to reconnect. Your Meta account and agents will stay intact.")) return;
+    setWhatsappSaving(true);
+    setWhatsappError("");
+    setWhatsappMessage("");
+    try {
+      const response = await fetch(`${API}/whatsapp/config?revision=${encodeURIComponent(whatsappRevision)}`, {
+        method: "DELETE", credentials: "include",
+      });
+      if (!response.ok) throw new Error(response.status === 409 ?
+        "Settings changed. Refresh before disconnecting." : "Could not disconnect WhatsApp. Refresh and try again.");
+      setWhatsappConfigured(false);
+      setWhatsappReview(false);
+      setWhatsappRevision(null);
+      setWhatsappRoutingMode("single");
+      setWhatsappAllowedAgents([]);
+      setWhatsappPhoneNumberId("");
+      setShowPhoneId(false);
+      setWhatsappAccessToken("");
+      setWhatsappAppSecret("");
+      setWhatsappVerifyToken("");
+      setWhatsappMessage("WhatsApp disconnected. Enter your credentials to reconnect.");
+    } catch (error) {
+      setWhatsappError(error.message);
+    } finally {
+      setWhatsappSaving(false);
+    }
   }
 
   async function saveWhatsappSettings(event) {
@@ -482,6 +571,9 @@ export default function App() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not save WhatsApp settings.");
       setWhatsappConfigured(true);
+      setWhatsappRevision(data.revision);
+      setWhatsappReview(data.needs_review);
+      setShowPhoneId(false);
       setWhatsappAgentId(data.agent_id);
       setWhatsappPhoneNumberId(data.phone_number_id);
       setWhatsappRoutingMode(data.routing_mode || whatsappRoutingMode);
@@ -506,19 +598,21 @@ export default function App() {
           <span>support<span className="brand-light">studio</span></span>
         </a>
         <nav className="main-nav" aria-label="Main navigation">
-          <button className={page === "dashboard" ? "nav-link active" : "nav-link"} onClick={() => setPage("dashboard")}>Dashboard</button>
-          <button className={page === "studio" ? "nav-link active" : "nav-link"} onClick={() => setPage("studio")}>Agent Studio</button>
-          <button className={page === "agents" ? "nav-link active" : "nav-link"} onClick={() => setPage("agents")}>Test chat</button>
-          <button className={page === "knowledge" ? "nav-link active" : "nav-link"} onClick={() => setPage("knowledge")}>Knowledge</button>
-          <button className={page === "hub" ? "nav-link active" : "nav-link"} onClick={() => setPage("hub")}>API Hub</button>
-          <button className={page === "website" ? "nav-link active" : "nav-link"} onClick={() => setPage("website")}>Website Chat</button>
-          <button className={page === "whatsapp" ? "nav-link active" : "nav-link"} onClick={() => setPage("whatsapp")}>WhatsApp</button>
+          {navigation.map(([id, label, path]) => (
+            <button key={id} className={"nav-link" + (page === id ? " active" : "")}
+              aria-current={page === id ? "page" : undefined}
+              onClick={() => { setPage(id); window.scrollTo(0, 0); }}>
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>
+              {label}
+            </button>
+          ))}
         </nav>
         <div className="topbar-status"><span className={`status-dot ${connected ? "online" : ""}`} />{connected ? "Drive connected" : "Drive not connected"}</div>
       </header>
 
       <main className="main-content">
-        {page === "website" ? <WebsiteChat /> : page === "studio" ? <AgentStudio selectedId={selectedAgentId} onSaved={saved => {
+        {page === "website" ? <WebsiteChat /> : page === "studio" ? <AgentStudio selectedId={selectedAgentId} onDelete={deleteAgent} onSaved={saved => {
           setAgents(items => items.some(a => a.id === saved.id) ?
             items.map(a => a.id === saved.id ? saved : a) : [...items, saved]);
           chooseAgent(saved.id);
@@ -530,18 +624,18 @@ export default function App() {
           <>
             <section className="dashboard-hero">
               <div>
-                <div className="eyebrow">SUPPORT STUDIO</div>
-                <h1>Your support workspace</h1>
-                <p>Manage your knowledge, test your support agents, and monitor your WhatsApp setup.</p>
+                <div className="eyebrow">WORKSPACE OVERVIEW</div>
+                <h1>Your agents at a glance</h1>
+                <p>Connect APIs and documents, test your agents, and choose where they answer.</p>
               </div>
               <div className="dashboard-hero-actions">
-                <button className="button button-primary" onClick={() => setPage("agents")}>Open agent chat <span aria-hidden="true">↗</span></button>
-                <button className="button button-secondary" onClick={() => setPage("knowledge")}>Manage knowledge</button>
+                <button className="button button-primary" onClick={() => { setAutomatic(true); setPage("agents"); }}>Test supervisor <span aria-hidden="true">↗</span></button>
+                <button className="button button-secondary" onClick={() => setPage("studio")}>Agent Studio</button>
               </div>
             </section>
 
             <section className="dashboard-stats" aria-label="Workspace overview">
-              <article className="dashboard-stat"><span className="dashboard-stat-icon green">✦</span><div><small>Support agents</small><strong>{agents.length}</strong><span>In your workspace</span></div></article>
+              <article className="dashboard-stat"><span className="dashboard-stat-icon green">✦</span><div><small>Support agents</small><strong>{agents.length}</strong><span>{agents.filter(agent => agent.status === "published").length} published</span></div></article>
               <article className="dashboard-stat"><span className="dashboard-stat-icon blue">▤</span><div><small>Indexed documents</small><strong>{Object.values(dashboardSourceCounts).reduce((sum, count) => sum + count, 0)}</strong><span>Across all agents</span></div></article>
               <article className="dashboard-stat"><span className="dashboard-stat-icon gold">G</span><div><small>Google Drive</small><strong>{connected ? "Connected" : "Not connected"}</strong><span>{connected ? "Knowledge source ready" : "Connect to add documents"}</span></div><i className={`dashboard-status-dot ${connected ? "ok" : "pending"}`} /></article>
               <article className="dashboard-stat"><span className="dashboard-stat-icon whatsapp">◉</span><div><small>WhatsApp</small><strong>{whatsappConfigured ? "Configured" : "Not connected"}</strong><span>{whatsappConfigured ? whatsappRoutingMode === "supervisor" ? "AI Supervisor" : `Agent: ${agents.find((agent) => agent.id === whatsappAgentId)?.name || "Selected"}` : "Connect your test number"}</span></div><i className={`dashboard-status-dot ${whatsappConfigured ? "ok" : "pending"}`} /></article>
@@ -558,6 +652,7 @@ export default function App() {
                       <article className="dashboard-agent-row" key={agent.id}>
                         <AgentAvatar name={agent.name} />
                         <div className="dashboard-agent-copy"><strong>{agent.name}</strong><span>{agent.description || `${agent.tone || "Helpful"} support agent`}</span></div>
+                        <span className="agent-state" data-status={agent.status}>{agent.status}</span>
                         <span className="dashboard-agent-sources">{dashboardSourceCounts[agent.id] ?? 0} docs</span>
                         <button className="button button-secondary dashboard-row-action" onClick={() => { chooseAgent(agent.id); setPage("agents"); }}>Test agent</button>
                       </article>
@@ -568,15 +663,17 @@ export default function App() {
                   <div className="dashboard-agent-spotlight">
                     <div className="dashboard-spotlight-heading"><span>SELECTED AGENT</span><span className="dashboard-spotlight-tone">{selectedAgent.tone || "helpful"} tone</span></div>
                     <div className="dashboard-spotlight-main"><AgentAvatar name={selectedAgent.name} /><div><strong>{selectedAgent.name}</strong><p>{selectedAgent.description || "Ready to answer questions using its instructions and indexed knowledge."}</p></div></div>
-                    <div className="dashboard-spotlight-footer"><span>{dashboardSourceCounts[selectedAgent.id] ?? 0} indexed documents</span><span className={whatsappAssigned ? "assigned" : "unassigned"}>{whatsappAssigned ? "WhatsApp assigned" : "WhatsApp not assigned"}</span><button className="text-button" onClick={() => setPage("agents")}>Open chat →</button></div>
+                    <div className="dashboard-spotlight-footer"><span>{dashboardSourceCounts[selectedAgent.id] ?? 0} indexed documents</span><span className={whatsappAssigned ? "assigned" : "unassigned"}>{whatsappAssigned ? "WhatsApp assigned" : "WhatsApp not assigned"}</span><button className="text-button" onClick={() => { chooseAgent(selectedAgent.id); setPage("agents"); }}>Open chat →</button></div>
                   </div>
                 )}
               </section>
 
               <section className="dashboard-panel dashboard-setup-panel">
                 <div className="dashboard-panel-heading"><div><div className="eyebrow">QUICK ACCESS</div><h2>Keep building</h2></div></div>
+                <button className="dashboard-action" onClick={() => setPage("hub")}><span className="dashboard-action-icon">&lt;/&gt;</span><span><strong>API Hub</strong><small>Import an API and test its tools</small></span><b>&#8594;</b></button>
                 <button className="dashboard-action" onClick={() => setPage("knowledge")}><span className="dashboard-action-icon">▤</span><span><strong>Manage knowledge</strong><small>Choose Drive files and sync updates</small></span><b>→</b></button>
-                <button className="dashboard-action" onClick={() => setPage("agents")}><span className="dashboard-action-icon">✦</span><span><strong>Test an agent</strong><small>Try questions against its indexed sources</small></span><b>→</b></button>
+                <button className="dashboard-action" onClick={() => setPage("agents")}><span className="dashboard-action-icon">✦</span><span><strong>Test an agent</strong><small>Try a document or API lookup</small></span><b>→</b></button>
+                <button className="dashboard-action" onClick={() => setPage("website")}><span className="dashboard-action-icon">&#9678;</span><span><strong>Website Chat</strong><small>Choose agents and copy the embed code</small></span><b>&#8594;</b></button>
                 <button className="dashboard-action" onClick={() => setPage("whatsapp")}><span className="dashboard-action-icon whatsapp">◉</span><span><strong>WhatsApp setup</strong><small>{whatsappConfigured ? "Review the connected agent" : "Connect a test number"}</small></span><b>→</b></button>
               </section>
             </section>
@@ -599,7 +696,7 @@ export default function App() {
               <div>
                 <div className="eyebrow">AGENT WORKSPACE</div>
                 <h1>Test your support agents</h1>
-                <p>AI Supervisor chooses a published agent to search documents or use an API. Select an individual agent to test its knowledge directly.</p>
+                <p>Choose a published agent to test its assigned tools and knowledge, or let AI Supervisor choose. Draft and paused agents can only test knowledge.</p>
               </div>
               <button className="button button-secondary" onClick={() => setPage("knowledge")}>Manage knowledge <span aria-hidden="true">↗</span></button>
             </section>
@@ -642,7 +739,7 @@ export default function App() {
                         <div><h2>{chatAgent.name}</h2><p>{chatAgent.description || "Support agent"}</p></div>
                       </div>
                       <div className="chat-header-actions">
-                        <span className="configuration-chip">{automatic ? "Documents or up to 2 API reads" : (chatAgent.tone || "helpful") + " tone"}</span>
+                        <span className="configuration-chip">{automatic ? "Documents and API tools" : (chatAgent.tone || "helpful") + " tone"}</span>
                         <button className="icon-button" disabled={sending} onClick={clearCurrentChat} aria-label="Clear this conversation" title="Clear conversation">↻</button>
                       </div>
                     </div>
@@ -652,7 +749,7 @@ export default function App() {
                         <div className="chat-welcome">
                           <div className="welcome-icon">✦</div>
                           <h3>Test {chatAgent.name}</h3>
-                          <p>{automatic ? "Ask about your documents or request a live lookup. Relevant inputs may be sent to connected APIs and use credits. Leave out secrets." :
+                          <p>{useRuntime ? "Ask about documents or use an assigned tool. API calls may change data or use credits. Leave out secrets." :
                             "Ask a question to see how this agent responds using its instructions and connected knowledge."}</p>
                           {!automatic && <div className="suggestion-list">
                             <button onClick={() => setChatInput("What can you help me with?")}>What can you help me with?</button>
@@ -664,8 +761,8 @@ export default function App() {
                           {entry.role === "assistant" && <AgentAvatar name={chatAgent.name} small />}
                           <div className="message-content">
                             <div className="message-bubble">{entry.content}</div>
-                            {entry.steps?.map((step, index) => <small key={index} className="runtime-step">
-                              {agents.find(a => a.id === step.agent_id)?.name || "Specialist"} · {step.kind === "knowledge" ? "Knowledge" : "API"} · {step.status} · {step.elapsed_ms} ms
+                            {entry.steps?.map((step, index) => <small key={index} className="runtime-step" data-status={step.status}>
+                              {agents.find(a => a.id === step.agent_id)?.name || "Specialist"} · {step.kind === "knowledge" ? "Knowledge" : "API"} · {step.status} · {step.elapsed_ms != null && step.elapsed_ms + " ms"}
                             </small>)}
                             {entry.sources?.length > 0 && (
                               <div className="message-sources">
@@ -688,7 +785,7 @@ export default function App() {
                     <form className="chat-composer" onSubmit={sendChatMessage}>
                       <textarea
                         aria-label="Message the selected agent"
-                        maxLength={automatic ? 1600 : undefined}
+                        maxLength={useRuntime ? 1600 : undefined}
                         placeholder={`Message ${chatAgent.name}...`}
                         value={chatInput}
                         onChange={(event) => setChatInput(event.target.value)}
@@ -733,7 +830,13 @@ export default function App() {
 
               <section className="setup-card knowledge-card">
                 <div className="card-title"><div><div className="eyebrow">GOOGLE DRIVE</div><h2>Agent knowledge</h2><p className="card-description">Choose Drive files to add to the selected agent.</p></div><span className="drive-icon">G</span></div>
-                {!connected ? <div className="connect-box"><span className="drive-icon">G</span><div><strong>Connect your Google Drive</strong><p>Pick documents and folders for this agent to learn from.</p></div><button className="button button-secondary" onClick={connectGoogleDrive}>Connect Drive</button></div> : <div className="drive-connected"><span className="status-dot online" /><span>Google Drive connected</span><button className="text-button" onClick={checkConnection}>Check status</button></div>}
+                {!connected ? <div className="connect-box"><span className="drive-icon">G</span><div><strong>Connect your Google Drive</strong><p>Pick documents and folders for this agent to learn from.</p></div><button className="button button-secondary" disabled={driveBusy} onClick={connectGoogleDrive}>Connect Drive</button></div> : (
+                  <div className="drive-connected">
+                    <span className="status-dot online" /><span>Google Drive connected</span>
+                    <button className="text-button" disabled={driveBusy} onClick={checkConnection}>Check status</button>
+                    <button className="button drive-disconnect" disabled={driveBusy || !driveRevision} onClick={disconnectDrive}>Disconnect Drive</button>
+                  </div>
+                )}
 
                 <div className="sources-heading"><div><h3>Sources{selectedAgent ? ` · ${selectedAgent.name}` : ""}</h3><p>Files currently available to this agent</p></div>{agentSources.length > 0 && <span className="agent-count">{agentSources.length}</span>}</div>
                 {!selectedAgent ? <div className="empty-state compact">Create or select an agent to manage its sources.</div> : agentSources.length === 0 ? <div className="empty-state compact"><span className="empty-file">▤</span><strong>No sources added yet</strong><p>Select files from Drive, then index them for this agent.</p></div> : <div className="source-list">{agentSources.map((source) => <div className="source-row" key={source.drive_item_id}><span className="file-icon">{source.item_type === "folder" ? "▰" : "▤"}</span><div className="source-copy"><strong>{source.name}</strong><small>{source.item_type} · {source.sync_status}{source.last_synced_at ? ` · synced ${new Date(source.last_synced_at).toLocaleString()}` : ""}</small></div>{source.is_selected && <button className="remove-source" onClick={() => removeAgentSource(source)} aria-label={`Remove ${source.name}`} title="Remove source">×</button>}</div>)}</div>}
@@ -754,11 +857,12 @@ export default function App() {
               <section className="setup-card whatsapp-card">
                 <div className="card-title"><div><div className="eyebrow">WHATSAPP CLOUD API</div><h2>Connect your test number</h2><p className="card-description">Credentials are encrypted before being saved. They are never shown again after saving.</p></div><span className="whatsapp-icon">◉</span></div>
                 <form className="agent-form" onSubmit={saveWhatsappSettings}>
+                  {whatsappReview && <p role="alert" className="review-notice">An assigned agent changed or was paused. Review the available agents and save your selection again.</p>}
                   <label>Routing<select value={whatsappRoutingMode} onChange={(event) => setWhatsappRoutingMode(event.target.value)}><option value="single">One selected agent</option><option value="supervisor">AI Supervisor with selected agents</option></select></label>
                   {whatsappRoutingMode === "single" ? <label>Agent<select required value={whatsappAgentId} onChange={(event) => setWhatsappAgentId(event.target.value)}><option value="" disabled>Select an agent</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label> : (
                     <fieldset className="whatsapp-grants">
                       <legend>Agents available on WhatsApp</legend>
-                      <p>Select agents the supervisor can use. Anyone messaging this number can receive answers from their documents and enabled read tools. Choose only public information.</p>
+                      <p>Select agents the supervisor can use. Anyone messaging this number can receive answers from their documents and enabled tools. Choose only public information.</p>
                       {whatsappPublishedAgents.length ? whatsappPublishedAgents.map(agent => (
                         <label key={agent.id}>
                           <span className="whatsapp-specialist">
@@ -775,16 +879,22 @@ export default function App() {
                               setWhatsappAllowedAgents(current => enabled ? [...current, agent.id] : current.filter(id => id !== agent.id));
                             }} />
                         </label>
-                      )) : <p>In Agent Studio, assign indexed documents or enabled read tools to an agent and publish it.</p>}
+                      )) : <p>In Agent Studio, assign indexed documents or enabled tools to an agent and publish it.</p>}
                     </fieldset>
                   )}
                   <p>Publish new or edited agents in Agent Studio. Pausing an agent stops new requests.</p>
-                  <label>Phone Number ID<input required value={whatsappPhoneNumberId} onChange={(event) => setWhatsappPhoneNumberId(event.target.value)} placeholder="From Meta → WhatsApp → API Setup" /></label>
+                  <label>Phone Number ID<input type={showPhoneId ? "text" : "password"} autoComplete="off" required value={whatsappPhoneNumberId} onChange={(event) => setWhatsappPhoneNumberId(event.target.value)} placeholder="From Meta → WhatsApp → API Setup" /></label>
+                  <button className="text-button phone-visibility" type="button" onClick={() => setShowPhoneId(value => !value)}>{showPhoneId ? "Hide phone ID" : "Show phone ID"}</button>
                   <label>Access token<input type="password" autoComplete="new-password" value={whatsappAccessToken} onChange={(event) => setWhatsappAccessToken(event.target.value)} placeholder={whatsappConfigured ? "Saved; enter a new token only to rotate it" : "Temporary token from Meta API Setup"} /></label>
                   <label>Meta App Secret<input type="password" autoComplete="new-password" value={whatsappAppSecret} onChange={(event) => setWhatsappAppSecret(event.target.value)} placeholder={whatsappConfigured ? "Saved; enter a new secret only to rotate it" : "App settings → Basic → App Secret"} /></label>
                   <label>Webhook verify token<input type="password" autoComplete="new-password" value={whatsappVerifyToken} onChange={(event) => setWhatsappVerifyToken(event.target.value)} placeholder={whatsappConfigured ? "Saved; leave blank to keep it" : "The same private value entered in Meta"} /></label>
                   <button className="button button-primary" type="submit" disabled={whatsappSaving || agents.length === 0 || (whatsappRoutingMode === "supervisor" && !whatsappAllowedAgents.length)}>{whatsappSaving ? "Saving…" : whatsappConfigured ? "Save WhatsApp settings" : "Connect WhatsApp"}</button>
                 </form>
+                {whatsappConfigured && <div className="disconnect-row">
+                  <small>Disconnecting removes saved credentials and stops new replies.</small>
+                  <button type="button" className="button button-secondary" disabled={whatsappSaving || !whatsappRevision}
+                    onClick={disconnectWhatsapp}>Disconnect WhatsApp</button>
+                </div>}
                 {whatsappError && <p className="whatsapp-feedback error" role="alert">{whatsappError}</p>}
                 {whatsappMessage && <p className="whatsapp-feedback success" role="status">{whatsappMessage}</p>}
               </section>
@@ -792,7 +902,7 @@ export default function App() {
           </>
         )}
       </main>
-      <footer className="app-footer"><span>Support Studio</span><span>Local support agent workspace</span></footer>
+
     </div>
   );
 }

@@ -7,7 +7,7 @@ import ssl
 from fastapi import HTTPException
 import h11
 
-from studio.policy.reads import public_address, validate_read_payload
+from studio.policy.reads import public_address
 from studio.policy import local
 
 
@@ -24,21 +24,27 @@ async def connect(address, host):
                                          server_hostname=host, ssl_handshake_timeout=3)
 
 
-async def fetch(host, path, header, secret, payload=None):
+async def fetch(host, path, header, secret, payload=None, *, method="GET", return_status=False,
+                allow_local_write=False, dashboard_test=False):
     body = None
+    is_local = local.matches(host)
+    if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        raise HTTPException(403, "Unsupported request method.")
+    if is_local and method != "GET" and not allow_local_write:
+        raise HTTPException(403, "Local write tests must use the dashboard test path.")
     if payload is not None:
-        if not secret:
+        if method == "GET":
+            raise HTTPException(422, "GET requests cannot include a body.")
+        if not secret and not is_local:
             raise HTTPException(403, "Missing POST credential.")
-        validate_read_payload(host, path, header, payload)
         body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()
         if len(body) > 16384:
             raise HTTPException(413, "Body too large.")
+    timeout = 90 if is_local and dashboard_test and method == "POST" else 8
     try:
-        async with asyncio.timeout(8):
-            if local.matches(host):
+        async with asyncio.timeout(timeout):
+            if is_local:
                 port = local.check(host, path)
-                if header or secret:
-                    raise HTTPException(403, "Credentials are forbidden for local tests.")
                 reader, writer = await asyncio.open_connection("127.0.0.1", port)
                 host = f"127.0.0.1:{port}"
             else:
@@ -51,26 +57,31 @@ async def fetch(host, path, header, secret, payload=None):
                 protocol = h11.Connection(h11.CLIENT, max_incomplete_event_size=16384)
                 if body is not None:
                     headers.extend([("Content-Type", "application/json"), ("Content-Length", str(len(body)))])
-                method = "POST" if body is not None else "GET"
                 writer.write(protocol.send(h11.Request(method=method, target=path, headers=headers)))
                 if body is not None:
                     writer.write(protocol.send(h11.Data(data=body)))
                 writer.write(protocol.send(h11.EndOfMessage()))
                 await writer.drain()
                 data = bytearray()
+                status_code = None
                 while True:
                     event = protocol.next_event()
                     if event is h11.NEED_DATA:
                         protocol.receive_data(await reader.read(8192))
                     elif isinstance(event, h11.Response):
+                        status_code = event.status_code
                         if event.status_code == 429:
                             raise HTTPException(429, "Upstream rate limit.")
                         if event.status_code in (401, 403):
-                            raise HTTPException(502, "Upstream denied access.")
-                        if event.status_code != 200:
-                            raise HTTPException(502, "Unexpected upstream status.")
+                            raise HTTPException(502, f"Upstream denied access (HTTP {status_code}).")
+                        success = 200 <= event.status_code < 300
+                        if not success:
+                            raise HTTPException(502, f"Upstream returned HTTP {status_code}.")
                         fields = dict(event.headers)
-                        if (fields.get(b"content-type", b"").split(b";")[0].strip().lower() != b"application/json"
+                        content_type = fields.get(b"content-type", b"").split(b";")[0].strip().lower()
+                        if content_type == b"text/event-stream":
+                            raise HTTPException(502, "Upstream returned an event stream. Use a non-streaming JSON response.")
+                        if ((event.status_code != 204 and content_type != b"application/json")
                                 or b"content-encoding" in fields):
                             raise HTTPException(502, "Expected uncompressed JSON.")
                     elif isinstance(event, h11.Data):
@@ -78,12 +89,16 @@ async def fetch(host, path, header, secret, payload=None):
                         if len(data) > 65536:
                             raise HTTPException(502, "Upstream response too large.")
                     elif isinstance(event, h11.EndOfMessage):
-                        return bytes(data)
+                        result = bytes(data)
+                        return (status_code, result) if return_status else result
                     else:
                         raise HTTPException(502, "Invalid upstream response.")
             finally:
                 writer.close()
     except TimeoutError:
-        raise HTTPException(504, "Upstream timed out.") from None
+        detail = f"Upstream timed out after {timeout} seconds."
+        if method != "GET":
+            detail += " The request may have completed. Check the API before retrying."
+        raise HTTPException(504, detail) from None
     except (OSError, ValueError, h11.ProtocolError):
         raise HTTPException(502, "Upstream connection failed.") from None

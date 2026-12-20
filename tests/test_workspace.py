@@ -60,6 +60,36 @@ def test_partial_model_start_releases_owned_processes(monkeypatch, client_factor
     assert real.embedding_manager.process is None
 
 
+def test_host_managed_models(monkeypatch):
+    monkeypatch.setenv("STUDIO_MODEL_MODE", "service")
+    rag = RAGService()
+    rag.rag_pipeline = object()
+    managers = (rag.embedding_manager, rag.llm_manager)
+
+    def respond(url, **kwargs):
+        assert kwargs == {"timeout": 1, "allow_redirects": False}
+        server = next(m for m in managers if url.startswith(m.SERVER_URL + "/"))
+        return SimpleNamespace(status_code=200, json=lambda: {"data": [{"id": server.MODEL.name}]})
+
+    with patch("subprocess.Popen") as spawn, patch("rag.managers.model_service.requests.Session") as session:
+        client = session.return_value.__enter__.return_value
+        client.get.side_effect = respond
+        for manager in managers:
+            manager.start()
+            assert manager.process is None
+        assert rag.is_ready() and client.trust_env is False
+        client.get.side_effect = None
+        client.get.return_value = SimpleNamespace(status_code=200, json=lambda: {"data": [{"id": "wrong"}]})
+        assert not rag.is_ready()
+        client.get.return_value = SimpleNamespace(status_code=503)
+        assert not rag.is_ready()
+        with patch("rag.managers.model_service.monotonic", side_effect=[0, 1, 61]), patch("rag.managers.model_service.sleep"):
+            with pytest.raises(RuntimeError, match="unavailable"):
+                rag.llm_manager.start()
+        rag.stop()
+        spawn.assert_not_called()
+
+
 def test_health_requires_live_owned_models(monkeypatch):
     rag = RAGService()
     rag.rag_pipeline = object()
@@ -101,6 +131,20 @@ def test_scope_reuse_and_foreign_resources(client, client_factory, sessions, ser
     assert client.get("/agents").json()["agents"][0]["name"] == "Demo"
     service.ask_agent.assert_not_called()
     service.delete_agent.assert_not_called()
+
+
+def test_delete_saved_agent_keeps_other_agent_and_channel(client, service):
+    owner = create_agent(client)
+    assert client.put("/whatsapp/config", json=phone_config(owner)).status_code == 200
+    target = client.post("/agents", json={"name": "Temporary"}).json()["agent"]["id"]
+    service.delete_agent.return_value = 2
+    result = client.delete(f"/agents/{target}")
+    assert result.status_code == 200
+    assert result.json() == {"deleted": True, "agent_id": target, "chunks_deleted": 2}
+    assert [a["id"] for a in client.get("/agent-studio").json()["agents"]] == [owner]
+    assert client.get("/whatsapp/config").json()["agent_id"] == owner
+    assert client.delete(f"/agents/{target}").status_code == 404
+    service.delete_agent.assert_called_once_with(UUID(target))
 
 
 def test_private_surface_and_origin(client, sessions):
@@ -177,6 +221,55 @@ def test_oauth_wrong_session_replay_and_redacted_failure(client, client_factory,
     flow.fetch_token.assert_called_once()
 
 
+def test_drive_disconnect_scoped_and_reconnect(client, client_factory, sessions, service, monkeypatch):
+    from data_connection.db_models import AgentDriveSource
+
+    agent = create_agent(client)
+    other = client_factory()
+    create_agent(other)
+    with sessions() as db:
+        db.add(AgentDriveSource(agent_id=UUID(agent), drive_item_id="sample", name="sample.txt",
+                                mime_type="text/plain", item_type="file", is_selected=True, sync_status="indexed"))
+        db.commit()
+
+    def login(browser):
+        state = secrets.token_hex()
+        flow = Mock()
+        flow.credentials.refresh_token = secrets.token_hex()
+        api.oauth_flows[state] = flow
+        monkeypatch.setattr(api, "Oauth", lambda: ("https://example.invalid", state))
+        monkeypatch.setattr(api, "get_account_email", lambda _: "test@example.invalid")
+        assert browser.get("/google/login").status_code == 307
+        assert browser.get("/google/callback", params={"state": state, "code": "fixture"}).status_code == 303
+        return browser.get("/google/status").json()["revision"]
+
+    old = {"revision": login(client)}
+    login(other)
+    url = "/google/connection"
+    assert other.delete(url, params=old).status_code == 409
+    assert client.delete(url, params=old, headers={"origin": "https://example.invalid"}).status_code == 403
+    with sessions() as db:
+        row = db.scalar(select(DriveConnection).where(DriveConnection.company_id == db.get(Agent, UUID(agent)).company_id))
+        db.expunge(row)
+    assert client.delete(url, params=old).json() == {"connected": False}
+    assert client.delete(url, params=old).status_code == 200
+    with sessions() as db:
+        api._persist_rotated_refresh_token(row, SimpleNamespace(refresh_token=secrets.token_hex()), db)
+        saved = db.get(DriveConnection, row.id)
+        assert saved.status == "disconnected" and not saved.refresh_token and not saved.google_account_email
+    assert client.get("/google/status").json()["connected"] is False
+    assert other.get("/google/status").json()["connected"] is True
+    assert client.get("/google/picker-token").status_code == 401
+    assert client.get("/google/files").status_code == 401
+    assert client.post(f"/agents/{agent}/sources/sync").status_code == 401
+    assert client.get(f"/agents/{agent}/sources").json()["sources"][0]["sync_status"] == "indexed"
+    service.index_google_drive.assert_not_called()
+    login(client)
+    assert client.delete(url, params=old).status_code == 409
+    assert client.get("/google/status").json()["connected"] is True
+    assert count(sessions, DriveConnection) == 2
+
+
 def test_picker_no_store_and_refresh_rotation(client, sessions, monkeypatch):
     client.post(BOOT)
     original, rotated = secrets.token_hex(), secrets.token_hex()
@@ -218,6 +311,42 @@ def test_legacy_config_is_imported_on_bootstrap_only(client, sessions, monkeypat
 def phone_config(agent, phone="123"):
     return {"agent_id": agent, "phone_number_id": phone, "access_token": secrets.token_hex(),
             "app_secret": secrets.token_hex(), "verify_token": secrets.token_hex()}
+
+
+def test_disconnect_and_reconnect(client, client_factory, sessions):
+    from studio.models import WhatsAppEvent
+
+    url = "/whatsapp/config"
+    agent = create_agent(client)
+    other = client_factory()
+    second = create_agent(other)
+    saved = client.put(url, json=phone_config(agent)).json()
+    revision = {"revision": saved["revision"]}
+    with sessions() as db:
+        row = db.scalar(select(WhatsAppConnection))
+        key = row.id
+        db.add(WhatsAppEvent(company_id=row.company_id, connection_id=key,
+                             provider_message_id="fixture-id", sender_key="fixture",
+                             encrypted_request="fixture", state="queued"))
+        db.commit()
+    assert other.delete(url, params=revision).status_code == 200
+    assert client.delete(url, params={"revision": "stale"}).status_code == 409
+    assert client.get(url).json()["configured"]
+    assert client.delete(url, params=revision).status_code == 200
+    assert not client.get(url).json()["configured"]
+    with sessions() as db:
+        row = db.get(WhatsAppConnection, key)
+        assert not any((row.encrypted_access_token, row.encrypted_app_secret, row.encrypted_verify_token))
+        event = db.scalar(select(WhatsAppEvent))
+        assert event.state == "skipped" and event.encrypted_request is None
+    assert client.get("/whatsapp/webhook", params={"hub.mode": "subscribe"}).status_code == 403
+    assert client.put(url, json={"agent_id": agent, "phone_number_id": "123"}).status_code == 400
+    assert other.put(url, json=phone_config(second)).status_code == 200
+    assert client.put(url, json=phone_config(agent, "456")).status_code == 200
+    assert client.delete(url, params=revision).status_code == 409
+    assert client.get(url).json()["configured"]
+    with sessions() as db:
+        assert db.get(WhatsAppConnection, key).phone_number_id == "456"
 
 
 def test_exclusive_phone_ownership(client, client_factory, sessions, monkeypatch):

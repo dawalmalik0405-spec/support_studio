@@ -13,7 +13,10 @@ load_dotenv()
 
 oauth_flows = {}
 
-REDIRECT_URI = "http://localhost:8000/google/callback"
+REDIRECT_URI = os.getenv(
+    "GOOGLE_REDIRECT_URI",
+    "http://localhost:8000/google/callback",
+)
 
 SCOPES = [
     "https://www.googleapis.com/auth/drive.file"

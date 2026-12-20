@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
+import pytest
 from sqlalchemy import select
 
 import app as api
@@ -18,7 +19,8 @@ ROOT = "/agent-studio"
 DRAFT = dict(name="Helper", revision=0, responsibilities="Find information", instructions="Ask for details.")
 
 
-def test_agent_lifecycle(client, client_factory, sessions, monkeypatch):
+@pytest.mark.parametrize("base", ["https://library.invalid", "http://127.0.0.1:8001"])
+def test_agent_lifecycle(client, client_factory, sessions, monkeypatch, base):
     other = client_factory()
     for c in (client, other):
         assert c.post("/workspace/bootstrap").status_code == 200
@@ -29,7 +31,7 @@ def test_agent_lifecycle(client, client_factory, sessions, monkeypatch):
     studio = client.get(ROOT).json()
     assert not studio["agents"] and len(studio["suggestions"]) == 2
     assert len({s["name"] for s in studio["suggestions"]}) == 2
-    assert len(studio["tools"]) == 2
+    assert len(studio["tools"]) == 3
     suggestion = next(s for s in studio["suggestions"] if "Library" in s["name"])
     suggestion.pop("api_revision")
     draft = dict(suggestion, revision=0, name="Desk")
@@ -57,11 +59,18 @@ def test_agent_lifecycle(client, client_factory, sessions, monkeypatch):
     tool = next(t for t in studio["tools"] if t["name"] == "getBook")
     monkeypatch.setattr(transport, "resolve", AsyncMock(return_value="8.8.8.8"))
     result = client.put("/tools/catalog/" + tool["connection_id"] + "/connection",
-                        json={"base": "https://library.invalid", "revisions": {tool["id"]: 1},
+                        json={"base": base, "revisions": {
+                            t["id"]: t["revision"] for t in studio["tools"]
+                            if t["connection_id"] == tool["connection_id"]},
                               "credentials": {"reader": "synthetic"}})
     assert result.status_code == 200
     tool_route = "/tools/" + tool["id"]
+    def block_reason():
+        return next(t["blocked"] for t in client.get(ROOT).json()["tools"] if t["id"] == tool["id"])
+
+    assert block_reason() == "Off in API Hub"
     assert client.patch(tool_route, json={"enabled": True, "revision": 2}).status_code == 200
+    assert not block_reason()
     assert status(1).status_code == 409
     draft.update(revision=1, tool_versions={tool["id"]: 3}, tone="precise")
     assert client.put(route, json=draft).json()["revision"] == 2

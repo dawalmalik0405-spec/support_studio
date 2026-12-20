@@ -1,4 +1,5 @@
 import asyncio
+from functools import partial
 import json
 from time import monotonic
 from typing import Annotated, Literal
@@ -151,13 +152,15 @@ def dashboard_read(db, company, tool_id, request, *, detect):
 
 def execute_read(tool, doc, op, credential, arguments, body_value, *, detect=False, dashboard=False):
     """Shared read executor. Runtime callers must first lock and verify the published agent grant."""
-    if not dashboard and (detect or tool.deleted or not tool.enabled or local.matches(tool.approved_base)):
+    if not dashboard and (detect or tool.deleted or not tool.enabled):
         raise HTTPException(403, "Read unavailable.")
-    header, schema = check_contract(doc, op, tool, allow_missing=detect)
+    is_local = local.matches(tool.approved_base)
+    allow_missing = detect or is_local and op["method"] != "GET"
+    header, schema = check_contract(doc, op, tool, allow_missing=allow_missing)
     if detect and schema is not None:
         raise HTTPException(409, "This tool already has a response schema.")
-    if local.matches(tool.approved_base):
-        if not local.available(op) or header:
+    if is_local:
+        if not local.available(op):
             raise HTTPException(403, "Local testing is unavailable for this operation.")
         host, prefix = tool.approved_base, ""
     else:
@@ -174,14 +177,27 @@ def execute_read(tool, doc, op, credential, arguments, body_value, *, detect=Fal
             raise HTTPException(403, "Credential unavailable.") from None
     started = monotonic()
     trace_id = uuid4()
+    status_code = 200
     try:
-        if op["method"] == "POST":
-            raw = from_thread.run(transport.fetch, host, path, header, secret, payload)
+        if is_local:
+            request = partial(transport.fetch, host, path, header, secret, payload,
+                              method=op["method"], return_status=True, allow_local_write=True,
+                              dashboard_test=dashboard)
+            status_code, raw = from_thread.run(request)
         else:
-            raw = from_thread.run(transport.fetch, host, path, header, secret)
+            request = partial(transport.fetch, host, path, header, secret, payload,
+                              method=op["method"], return_status=True)
+            response = from_thread.run(request)
+            if isinstance(response, tuple) and len(response) == 2 and type(response[0]) is int:
+                status_code, raw = response
+            else:
+                raw = response
         try:
-            sample = decode(raw, "application/json")
-            output = suggest(sample) if detect else project(sample, schema)
+            if op["method"] != "GET" and schema is None:
+                output = {"status_code": status_code, "response": "Request completed; no response schema was declared."}
+            else:
+                sample = decode(raw, "application/json")
+                output = suggest(sample) if detect else project(sample, schema)
             serialized = json.dumps(output, ensure_ascii=False, allow_nan=False)
             if len(serialized.encode()) > 32768 or (secret and json.dumps(secret)[1:-1] in serialized):
                 raise ValueError
@@ -193,5 +209,6 @@ def execute_read(tool, doc, op, credential, arguments, body_value, *, detect=Fal
         event("[Tool] %s tool=%s status=%d %dms", op["method"], tool.id.hex[:8], exc.status_code, (monotonic() - started) * 1000)
         raise
     elapsed = int((monotonic() - started) * 1000)
-    event("[Tool] %s tool=%s status=200 %dms", op["method"], tool.id.hex[:8], elapsed)
-    return {("suggestion" if detect else "result"): output, "elapsed_ms": elapsed, "trace_id": trace_id}
+    event("[Tool] %s tool=%s status=%d %dms", op["method"], tool.id.hex[:8], status_code, elapsed)
+    return {("suggestion" if detect else "result"): output, "status_code": status_code,
+            "elapsed_ms": elapsed, "trace_id": trace_id}

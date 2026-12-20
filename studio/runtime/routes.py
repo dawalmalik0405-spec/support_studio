@@ -20,6 +20,7 @@ class Message(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     message: str = Field(min_length=1, max_length=1600)
     conversation_id: UUID | None = None
+    agent_id: UUID | None = None
 
 
 class Mapping(BaseModel):
@@ -68,4 +69,5 @@ def chat(request: Request, message: Message = Depends(body(Message)), company: U
     service = getattr(request.app.state, "rag_service", None)
     if not service or not service.is_ready():
         raise HTTPException(503, "Local model service unavailable.")
-    return coordinator.run(db, company, service.llm_manager, message, rag=service)
+    return coordinator.run(db, company, service.llm_manager, message, rag=service,
+                           selected_agent=message.agent_id)

@@ -23,7 +23,6 @@ from studio.models import ApiConnection, Tool, ToolCredential
 from studio.api_hub.importer import normalize
 from sqlalchemy.orm import Session
 from studio.policy.reads import destination, public_address
-from studio.policy import local
 from studio.tools import transport
 from studio.tools.detection import suggest
 from studio.tools.service import bind
@@ -34,8 +33,8 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 def health_catalog(client):
     client.post("/workspace/bootstrap")
     doc = {"openapi": "3.1.0", "info": {"title": "Health", "version": "1"},
-           "paths": {path: {"get": {"responses": {"200": {"description": "Health", "content": {
-               "application/json": {"schema": {}}}}}}} for path in ("/api/health", "/api/private")}}
+           "paths": {"/api/health": {"get": {"responses": {"200": {"description": "Health", "content": {
+               "application/json": {"schema": {}}}}}}}}}
     response = client.post("/api-hub/imports", json=doc)
     assert response.status_code == 200
     return "/tools/catalog/" + response.json()["id"]
@@ -54,23 +53,23 @@ def test_local_test_mode(client, monkeypatch):
             self.wfile.write(b'{"status":"ok","access_token":"ignored"}')
 
     hits = []
-    monkeypatch.setattr(local, "_base", None)
-    monkeypatch.setattr(local, "_paths", frozenset())
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         try:
             catalog = health_catalog(client)
             route = catalog + "/connection"
             row = read(client, catalog)
-            assert row["needs_schema"] and row["local_base"] is None
+            assert row["needs_schema"]
             base = f"http://127.0.0.1:{server.server_port}"
             payload = {"base": base, "auth": "public", "revisions": {row["id"]: 1}}
-            assert client.put(route, json=payload).status_code == 403
-            local.configure(server.server_port, ["/api/health"])
-            assert client.put(route, json=dict(payload, auth="api_key", header="X-API-Key", key="fixture")).status_code == 403
-            assert client.put(route, json=payload).status_code == 200
-            connected, private = client.get(catalog).json()
-            assert not private["destination"] and connected["local_only"]
+            for invalid in ("http://127.0.0.1:8000", base + "/api", base.replace("127.0.0.1", "example.invalid"),
+                            base.replace("http://", "https://")):
+                assert client.put(route, json={**payload, "base": invalid}).status_code == 403
+            connected_response = client.put(route, json=dict(
+                payload, auth="api_key", header="X-API-Key", key="fixture"))
+            assert connected_response.status_code == 200 and "fixture" not in connected_response.text
+            connected = client.get(catalog).json()[0]
+            assert connected["destination"] == base and connected["local_only"]
             assert invoke(client, connected, {}).status_code == 403
             for bad in ("{}", "not JSON", '{"type":"string","type":"number"}', '{"$ref":"https://example.invalid"}'):
                 assert patch(client, connected, response_schema=bad).status_code == 422
@@ -84,15 +83,192 @@ def test_local_test_mode(client, monkeypatch):
             tool = patch(client, connected, response_schema=json.dumps(definition)).json()
             assert not tool["enabled"] and not tool["can_detect"]
             assert detect(client, connected).status_code == detect(client, tool).status_code == 409
-            assert patch(client, tool, enabled=True).status_code == 403
-            assert invoke(client, private, {}).status_code == 403
+            tool = patch(client, tool, enabled=True).json()
+            assert tool["enabled"]
             assert len(hits) == 1
             assert invoke(client, tool, {}).json()["result"] == {"status": "ok"}
-            local.configure(server.server_port, ["/another"])
-            assert invoke(client, tool, {}).status_code == 403
-            monkeypatch.setattr(local, "_base", None)
-            assert invoke(client, tool, {}).status_code == 403
-            assert hits == [("/api/health", None, None)] * 2
+            assert hits == [("/api/health", None, "fixture")] * 2
+        finally:
+            server.shutdown()
+
+
+@pytest.mark.parametrize(("scheme_name", "security_scheme", "token", "expected_header"), [
+    ("apiKeyAuth", {"type": "apiKey", "in": "header", "name": "X-API-Key"},
+     "synthetic-local-key", ("X-API-Key", "synthetic-local-key")),
+    ("bearerAuth", {"type": "http", "scheme": "bearer"},
+     "synthetic-local-token", ("Authorization", "Bearer synthetic-local-token")),
+])
+def test_local_declared_credentials(client, scheme_name, security_scheme, token, expected_header):
+    hits = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            authorization = self.headers.get("Authorization")
+            hits.append(("Authorization", authorization) if authorization else
+                        ("X-API-Key", self.headers.get("X-API-Key")))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"status":"ok"}')
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            client.post("/workspace/bootstrap")
+            doc = {"openapi": "3.1.0", "info": {"title": "Credential", "version": "1"},
+                   "paths": {"/api/health": {"get": {"security": [{scheme_name: []}],
+                     "responses": {"200": {"description": "Health", "content": {
+                       "application/json": {"schema": {"type": "object", "required": ["status"],
+                         "properties": {"status": {"type": "string"}}}}}}}}}},
+                   "components": {"securitySchemes": {scheme_name: security_scheme}}}
+            imported = client.post("/api-hub/imports", json=doc)
+            assert imported.status_code == 200
+            catalog = "/tools/catalog/" + imported.json()["id"]
+            row = read(client, catalog)
+            response = client.put(catalog + "/connection", json={
+                "base": f"http://127.0.0.1:{server.server_port}",
+                "revisions": {row["id"]: row["revision"]},
+                "credentials": {scheme_name: token},
+            })
+            assert response.status_code == 200 and token not in response.text
+            connected = read(client, catalog)
+            result = invoke(client, connected, {})
+            assert result.status_code == 200 and result.json()["result"] == {"status": "ok"}
+            assert hits == [expected_header]
+        finally:
+            server.shutdown()
+
+
+@pytest.mark.parametrize("reply", ["slow", "error", "stream"])
+def test_local_dashboard_chat(client, reply):
+    from time import sleep
+
+    hits = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            hits.append(self.path)
+            if reply == "slow":
+                sleep(8.5)
+            self.send_response(422 if reply == "error" else 200)
+            self.send_header("Content-Type", "text/event-stream" if reply == "stream" else "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"answer":"private-fixture"}')
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            client.post("/workspace/bootstrap")
+            op = {"responses": {"200": {"description": "chat", "content": {"application/json": {"schema": {}}}}}}
+            doc = {"openapi": "3.1.0", "info": {"title": "Chat", "version": "1"},
+                   "paths": {"/api/chat": {"post": op}}}
+            catalog = "/tools/catalog/" + client.post("/api-hub/imports", json=doc).json()["id"]
+            row, = client.get(catalog).json()
+            tool, = client.put(catalog + "/connection", json={
+                "base": f"http://127.0.0.1:{server.server_port}", "auth": "public",
+                "revisions": {row["id"]: row["revision"]}}).json()
+            result = invoke(client, tool, {})
+            assert hits == ["/api/chat"]
+            assert "private-fixture" not in result.text
+            if reply == "slow":
+                assert result.status_code == 200 and result.json()["elapsed_ms"] >= 8000
+            else:
+                assert result.status_code == 502
+                assert ("HTTP 422" if reply == "error" else "event stream") in result.json()["detail"]
+        finally:
+            server.shutdown()
+
+
+def test_local_all_declared_methods_execute_with_credential(client):
+    hits = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def handle_method(self):
+            size = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(size) if size else b""
+            hits.append((self.command, self.path, self.headers.get("X-API-Key"), body))
+            if self.command == "DELETE":
+                self.send_response(204)
+                self.end_headers()
+                return
+            self.send_response(201 if self.command == "POST" else 200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": self.command.lower()}).encode())
+
+        do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_method
+
+    status_schema = {"type": "object", "required": ["status"],
+                     "properties": {"status": {"type": "string"}}}
+    body_schema = {"type": "object", "required": ["name"],
+                   "properties": {"name": {"type": "string"}}}
+    responses = lambda code: {str(code): {"description": "ok", "content": {
+        "application/json": {"schema": status_schema}}}}
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            client.post("/workspace/bootstrap")
+            item_path = {"parameters": [{"name": "item_id", "in": "path", "required": True,
+                                        "schema": {"type": "string"}}]}
+            body = {"required": True, "content": {"application/json": {"schema": body_schema}}}
+            doc = {"openapi": "3.1.0", "info": {"title": "Local CRUD", "version": "1"},
+                   "components": {"securitySchemes": {"apiKeyAuth": {
+                       "type": "apiKey", "in": "header", "name": "X-API-Key"}}},
+                   "security": [{"apiKeyAuth": []}],
+                   "paths": {
+                       "/items": {
+                           "get": {"responses": responses(200)},
+                           "post": {"requestBody": body, "responses": responses(201)},
+                       },
+                       "/items/{item_id}": {
+                           "parameters": item_path["parameters"],
+                           "put": {"requestBody": body, "responses": responses(200)},
+                           "patch": {"requestBody": body, "responses": responses(200)},
+                           "delete": {"responses": {"204": {"description": "deleted"}}},
+                       },
+                   }}
+            imported = client.post("/api-hub/imports", json=doc)
+            assert imported.status_code == 200
+            catalog = "/tools/catalog/" + imported.json()["id"]
+            rows = client.get(catalog).json()
+            revisions = {row["id"]: row["revision"] for row in rows}
+            connected = client.put(catalog + "/connection", json={
+                "base": f"http://127.0.0.1:{server.server_port}",
+                "revisions": revisions,
+                "credentials": {"apiKeyAuth": "synthetic-local-key"},
+            })
+            assert connected.status_code == 200
+            by_method = {row["operation_id"].split(" ", 1)[0]: row for row in connected.json()}
+            cases = [
+                ("GET", {}, None, 200, {"status": "get"}),
+                ("POST", {}, {"name": "created"}, 201, {"status": "post"}),
+                ("PUT", {"path.item_id": "one"}, {"name": "updated"}, 200, {"status": "put"}),
+                ("PATCH", {"path.item_id": "one"}, {"name": "patched"}, 200, {"status": "patch"}),
+                ("DELETE", {"path.item_id": "one"}, None, 204,
+                 {"status_code": 204, "response": "Request completed; no response schema was declared."}),
+            ]
+            for method, arguments, body_value, status, expected in cases:
+                row = by_method[method]
+                response = client.post(url(row) + "/test", json={
+                    "revision": row["revision"], "arguments": arguments, "body": body_value,
+                })
+                assert response.status_code == 200, response.text
+                assert response.json()["status_code"] == status
+                assert response.json()["result"] == expected
+            assert [item[0] for item in hits] == ["GET", "POST", "PUT", "PATCH", "DELETE"]
+            assert all(item[2] == "synthetic-local-key" for item in hits)
+            assert [json.loads(item[3]) for item in hits[1:4]] == [
+                {"name": "created"}, {"name": "updated"}, {"name": "patched"}]
+            assert all(not row["enabled"] and row["local_only"] for row in connected.json())
         finally:
             server.shutdown()
 
@@ -226,7 +402,8 @@ def test_detection_scoped_authenticated_get(client, client_factory, applications
     other = client_factory()
     other.post("/workspace/bootstrap")
     assert detect(other, row, **args).status_code == 404
-    payload = {"base": "https://library.invalid", "revisions": {row["id"]: 1}}
+    payload = {"base": "https://library.invalid", "revisions": {
+        item["id"]: item["revision"] for item in client.get(catalog).json()}}
     assert client.put(catalog + "/connection", json=payload).status_code == 200
     row = read(client, catalog)
     assert detect(client, row, **args).status_code == 403
@@ -236,7 +413,7 @@ def test_detection_scoped_authenticated_get(client, client_factory, applications
     assert detect(client, row).status_code == 422
     assert detect(client, row, **args, url="https://other.invalid").status_code == 422
     write = next(t for t in client.get(catalog).json() if t["operation_id"] == "editBook")
-    assert detect(client, write, **args).status_code == 403
+    assert detect(client, write, **args).status_code == 422
     server = applications["library.invalid"]
     assert server.hits == []
     server.header, server.expected = "Authorization", "Bearer " + secret
@@ -370,9 +547,15 @@ def applications(tmp_path, monkeypatch):
                 self.rfile.read(int(self.headers["Content-Length"])))))
             self.do_GET()
 
+        do_PUT = do_PATCH = do_POST
+
+        def do_DELETE(self):
+            self.do_GET()
+
         def do_GET(self):
             app = self.server
             app.hits.append((self.path, self.headers.get(app.header) == app.expected))
+            app.methods.append(self.command)
             self.send_response(app.status)
             self.send_header("Content-Type", "application/json")
             if app.status == 302:
@@ -392,6 +575,7 @@ def applications(tmp_path, monkeypatch):
             server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
             server.socket = ctx.wrap_socket(server.socket, server_side=True)
             server.hits = []
+            server.methods = []
             server.payloads = []
             server.status = 200
             servers[host] = server
@@ -412,8 +596,6 @@ def test_search_https(client, applications, client_factory):
     server.header, server.expected = "Authorization", "Bearer " + secret
     server.body = b'{"results":[{"title":"Synthetic","private":"hidden"}]}'
     config = {"revisions": {row["id"]: 1}, "credentials": {"bearerAuth": secret}}
-    for base in ("https://library.invalid", "https://api.tavily.com/other"):
-        assert client.put(catalog + "/connection", json=dict(config, base=base)).status_code == 403
     result = client.put(catalog + "/connection", json=dict(config, base="https://api.tavily.com/"))
     assert result.status_code == 200 and secret not in result.text
     row = result.json()[0]
@@ -423,7 +605,7 @@ def test_search_https(client, applications, client_factory):
     other = client_factory()
     other.post("/workspace/bootstrap")
     assert other.post(route, json=request).status_code == 404
-    for payload in (None, {}, {"query": 1}, {"query": " "}, {"query": "sample", "max_results": 6},
+    for payload in (None, {}, {"query": 1}, {"query": "sample", "max_results": 6},
                     {"query": "sample", "url": "other"}):
         assert client.post(route, json=dict(request, body=payload)).status_code == 422
     assert server.hits == []
@@ -437,9 +619,7 @@ def test_search_https(client, applications, client_factory):
 
 
 @pytest.mark.parametrize("method", ["post", "put", "patch", "delete"])
-def test_preview_only(client, client_factory, monkeypatch, method):
-    fetch = AsyncMock()
-    monkeypatch.setattr(transport, "fetch", fetch)
+def test_live_write_dispatch(client, applications, method):
     doc = json.loads((EXAMPLES / "library.json").read_bytes())
     path = doc["paths"]["/books/{id}"]
     del path["get"]
@@ -451,22 +631,26 @@ def test_preview_only(client, client_factory, monkeypatch, method):
         payload = None
     client.post("/workspace/bootstrap")
     saved = client.post("/api-hub/imports", json=doc).json()
-    row = client.get("/tools/catalog/" + saved["id"]).json()[0]
-    assert row["previewable"] and not row["eligible"]
-    data = {"revision": 1, "arguments": {"path.id": 2}, "body": payload}
-    route = url(row) + "/preview"
-    assert client.post(route, json=data).json() == {
-        "method": method.upper(), "path": "/books/2", "body": payload, "sent": False}
-    other = client_factory()
-    other.post("/workspace/bootstrap")
-    assert other.post(route, json=data).status_code == 404
-    assert client.post(route, json=dict(data, revision=2)).status_code == 409
-    assert client.post(route, json=dict(data, arguments={})).status_code == 422
-    assert client.post(route, json=dict(data, body={"book": {"title": "a", "extra": 1}})).status_code == 422
-    for action in ("/test", "/detect"):
-        assert client.post(url(row) + action, json=data).status_code == 403
-    assert patch(client, row, enabled=True).status_code == 403
-    fetch.assert_not_called()
+    catalog = "/tools/catalog/" + saved["id"]
+    row = client.get(catalog).json()[0]
+    server = applications["library.invalid"]
+    secret = secrets.token_hex()
+    server.header, server.expected = "Authorization", "Bearer " + secret
+    server.status, server.body = 204, b""
+    configured = client.put(catalog + "/connection", json={
+        "base": "https://library.invalid/v1", "credentials": {"reader": secret},
+        "revisions": {row["id"]: row["revision"]},
+    })
+    assert configured.status_code == 200 and secret not in configured.text
+    row = configured.json()[0]
+    assert row["eligible"] and not row["previewable"] and not row["enabled"]
+    data = {"revision": row["revision"], "arguments": {"path.id": 2}, "body": payload}
+    result = client.post(url(row) + "/test", json=data)
+    assert result.status_code == 200 and result.json()["status_code"] == 204, result.text
+    assert result.json()["result"]["status_code"] == 204
+    assert server.methods == [method.upper()]
+    enabled = patch(client, row, enabled=True)
+    assert enabled.status_code == 200 and enabled.json()["enabled"]
 
 
 def test_real_https_reads(client, sessions, applications):
@@ -476,7 +660,7 @@ def test_real_https_reads(client, sessions, applications):
     book = read(client, catalog)
     response = client.put(catalog + "/connection", json={
         "base": "https://library.invalid/v1", "credentials": {"reader": secret},
-        "revisions": {book["id"]: book["revision"]},
+        "revisions": {row["id"]: row["revision"] for row in client.get(catalog).json()},
     })
     assert response.status_code == 200 and secret not in response.text
     book = read(client, catalog)
@@ -517,7 +701,7 @@ def test_connect_once(client, client_factory, monkeypatch, sessions):
     secret = secrets.token_hex(16)
     payload = {"revisions": {r["id"]: 1 for r in rows if r["eligible"]},
                "base": "https://library.invalid/v1", "credentials": {"reader": secret}}
-    assert len(payload["revisions"]) == 2
+    assert len(payload["revisions"]) == 3
     other = client_factory()
     other.post("/workspace/bootstrap")
     assert other.put(route, json=payload).status_code == 404
@@ -531,14 +715,14 @@ def test_connect_once(client, client_factory, monkeypatch, sessions):
     result = client.put(route, json=payload)
     assert result.status_code == 200 and secret not in result.text
     assert client.put(route, json=payload).status_code == 409
-    reads = [r for r in result.json() if r["eligible"]]
-    assert all(r["credential_saved"] and not r["blocked"] and not r["enabled"] for r in reads)
-    write = next(r for r in result.json() if not r["eligible"])
-    assert not write["destination"] and invoke(client, write, {}).status_code == 403
+    reads = result.json()
+    assert all(r["eligible"] and r["credential_saved"] and not r["blocked"] and not r["enabled"]
+               for r in reads)
     assert patch(client, reads[0], enabled=True).status_code == 200
-    payload = {"base": "https://other.invalid", "revisions": {r["id"]: 2 for r in reads}}
+    current = client.get(catalog).json()
+    payload = {"base": "https://other.invalid", "revisions": {current[0]["id"]: current[0]["revision"]}}
     assert client.put(route, json=payload).status_code == 409
-    payload["revisions"][reads[0]["id"]] = 3
+    payload["revisions"] = {r["id"]: r["revision"] for r in current}
     result = client.put(route, json=payload)
     assert result.status_code == 200
     assert all(not r["enabled"] and not r["credential_saved"] for r in result.json())

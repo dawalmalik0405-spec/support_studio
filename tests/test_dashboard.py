@@ -18,7 +18,6 @@ from data_connection.db_models import Company
 from studio.models import Tool
 from unittest.mock import AsyncMock
 from studio.tools import transport
-from studio.policy import local
 from studio.runtime import model
 
 
@@ -76,9 +75,9 @@ const observer = new MutationObserver(() => {
   } else if (step === 21 && document.querySelector('.delete-api-confirm')) {
     step++;
     document.querySelector('.delete-api-confirm button').click();
-  } else if (step === 22 && document.querySelector('.dashboard-panel-heading .delete-api')) {
+  } else if (step === 22 && document.querySelector('.hub-heading .delete-api')) {
     step++;
-    document.querySelector('.dashboard-panel-heading .delete-api').click();
+    document.querySelector('.hub-heading .delete-api').click();
   } else if (step === 23 && document.querySelector('.delete-api-confirm .delete-api')) {
     step++;
     document.querySelector('.delete-api-confirm .delete-api').click();
@@ -172,9 +171,6 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                 if run == 3:
                     script.write_text("sessionStorage.setItem('removeRevision','1');\n" + script.read_text(), encoding="utf-8")
                 if run == 4:
-                    monkeypatch.setattr(local, "_base", None)
-                    monkeypatch.setattr(local, "_paths", frozenset())
-                    local.configure(8001, ["/api/health"])
                     fetch.return_value = b'{"status":"ok"}'
                     script.write_text("""
 let stage = 0;
@@ -195,8 +191,12 @@ new MutationObserver(() => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
   } else if (stage === 2 && find('Save API')) {
     stage++; find('Save API').click();
-  } else if (stage === 3 && find('Use local test backend')) {
-    stage++; find('Use local test backend').click();
+  } else if (stage === 3 && document.querySelector('.api-connection input[type=url]')) {
+    stage++;
+    const input = document.querySelector('.api-connection input[type=url]');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, 'http://127.0.0.1:8001');
+    input.dispatchEvent(new Event('input', {bubbles:true}));
   } else if (stage === 4 && document.querySelector('.api-connection input').value.includes('8001')) {
     stage++; find('Connect API').click();
   } else if (stage === 5 && find('Detect response')) {
