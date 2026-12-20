@@ -226,10 +226,10 @@ def google_callback(request: Request, db: Session = Depends(get_db)):
         db.commit()
         request.session.pop("oauth_state", None)
 
-        return RedirectResponse(
-            url="http://localhost:5173/?connected=true",
-            status_code=303,
-        )
+        if request.query_params.get("response") == "json":
+            return {"connected": True}
+        frontend_url = os.getenv("STUDIO_FRONTEND_URL", "http://localhost:5173")
+        return RedirectResponse(url=f"{frontend_url.rstrip('/')}/?connected=true", status_code=303)
 
     except Exception as exc:
         logger.warning("OAuth callback failed (%s).", type(exc).__name__)

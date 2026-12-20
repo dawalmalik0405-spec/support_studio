@@ -11,7 +11,7 @@
   "routes": {
     "/google/callback": {
       "status": 200,
-      "to": "https://13.232.109.218/google/callback"
+      "to": "/index.html"
     }
   }
 }
