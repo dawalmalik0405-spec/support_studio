@@ -8,22 +8,50 @@ from studio.agents.service import published_agents
 from studio.runtime.coordinator import run
 
 
+def grants(row):
+    # Pre-knowledge entries are plain IDs and only authorize API reads.
+    return {item: None for item in row.allowed_agents if isinstance(item, str)} | {
+        item["id"]: item["revision"] for item in row.allowed_agents if isinstance(item, dict)
+    }
+
+
 def settings(db, company, row=None):
-    agents = [dict(id=a["id"], name=a["name"], tool_count=len(a["tool_versions"]))
-              for a in published_agents(db, company) if a["tool_versions"]]
-    return dict(routing_mode=row.routing_mode if row else "single",
-                allowed_agents=row.allowed_agents if row else [], agents=agents)
+    saved = grants(row) if row else {}
+    agents = []
+    selected = []
+    for agent in published_agents(db, company):
+        tools, files = len(agent["tool_versions"]), len(agent["source_ids"])
+        if not (tools or files):
+            continue
+        key = agent["id"]
+        kind = "Hybrid" if tools and files else "Knowledge" if files else "API"
+        agents.append(dict(id=key, name=agent["name"], kind=kind, revision=agent["revision"],
+                           api_only=bool(files and tools and key in saved and saved[key] is None),
+                           tool_count=tools, source_count=files))
+        if key in saved and (saved[key] == agent["revision"] or (saved[key] is None and tools)):
+            selected.append(key)
+    return dict(routing_mode=row.routing_mode if row else "single", allowed_agents=selected, agents=agents)
 
 
-def save(db, company, row, mode, allowed):
+def save(db, company, row, mode, allowed, document_revisions=None):
     if mode not in ("single", "supervisor"):
         raise HTTPException(422, "Choose one agent or the AI Supervisor.")
     if mode == "supervisor":
-        active = {a["id"] for a in published_agents(db, company) if a["tool_versions"]}
-        if not allowed or set(allowed) - active:
+        active = {a["id"]: a for a in published_agents(db, company)
+                  if a["tool_versions"] or a["source_ids"]}
+        if not allowed or set(allowed) - active.keys():
             raise HTTPException(422, "Select at least one currently published agent.")
-        row.allowed_agents = sorted(set(allowed))
+        expected = {key: active[key]["revision"] for key in allowed if active[key]["source_ids"]}
+        if expected != (document_revisions or {}):
+            raise HTTPException(409, "Agent documents changed. Reload WhatsApp and review the selection.")
+        row.allowed_agents = [
+            dict(id=key, revision=active[key]["revision"]) if active[key]["source_ids"] else key
+            for key in sorted(set(allowed))
+        ]
     else:
+        expected = {key: active[key]["revision"] for key in allowed if active[key]["source_ids"]}
+        if expected != (document_revisions or {}):
+            raise HTTPException(409, "Agent documents changed. Reload WhatsApp and review the selection.")
         row.allowed_agents = []
     row.routing_mode = mode
 
@@ -36,5 +64,5 @@ def sender_key(config, sender, secret):
 def run_supervisor(db, service, config, message, key):
     request = SimpleNamespace(message=message, conversation_id=None)
     return run(db, config.company_id, service.llm_manager, request,
-               allowed_agents=set(config.allowed_agents), channel="whatsapp", sender_key=key,
+               allowed_agents=grants(config), rag=service, channel="whatsapp", sender_key=key,
                binding=(config.id, config.updated_at))

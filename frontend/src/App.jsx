@@ -469,6 +469,9 @@ export default function App() {
           agent_id: whatsappAgentId,
           routing_mode: whatsappRoutingMode,
           allowed_agents: whatsappAllowedAgents,
+          document_revisions: Object.fromEntries(whatsappPublishedAgents
+            .filter(agent => agent.source_count && whatsappAllowedAgents.includes(agent.id))
+            .map(agent => [agent.id, agent.revision])),
           phone_number_id: whatsappPhoneNumberId,
           access_token: whatsappAccessToken,
           app_secret: whatsappAppSecret,
@@ -753,17 +756,24 @@ export default function App() {
                   {whatsappRoutingMode === "single" ? <label>Agent<select required value={whatsappAgentId} onChange={(event) => setWhatsappAgentId(event.target.value)}><option value="" disabled>Select an agent</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label> : (
                     <fieldset className="whatsapp-grants">
                       <legend>Agents available on WhatsApp</legend>
-                      <p>Anyone messaging this number can use the selected agents' enabled read tools. Only select tools with public data.</p>
+                      <p>Select agents the supervisor can use. Anyone messaging this number can receive answers from their documents and enabled read tools. Choose only public information.</p>
                       {whatsappPublishedAgents.length ? whatsappPublishedAgents.map(agent => (
                         <label key={agent.id}>
-                          {agent.name} ({agent.tool_count} {agent.tool_count === 1 ? "tool" : "tools"})
+                          <span className="whatsapp-specialist">
+                            <strong>{agent.name}</strong>
+                            <small>{[agent.kind,
+                              agent.source_count > 0 && `${agent.source_count} document${agent.source_count === 1 ? "" : "s"}`,
+                              agent.tool_count > 0 && `${agent.tool_count} tool${agent.tool_count === 1 ? "" : "s"}`,
+                            ].filter(Boolean).join(" \u00b7 ")}</small>
+                            {agent.api_only && <small>Currently API only. Saving with this switch on also enables documents.</small>}
+                          </span>
                           <input type="checkbox" role="switch" checked={whatsappAllowedAgents.includes(agent.id)}
                             onChange={event => {
                               const enabled = event.target.checked;
                               setWhatsappAllowedAgents(current => enabled ? [...current, agent.id] : current.filter(id => id !== agent.id));
                             }} />
                         </label>
-                      )) : <p>Publish an agent with enabled read tools in Agent Studio first.</p>}
+                      )) : <p>In Agent Studio, assign indexed documents or enabled read tools to an agent and publish it.</p>}
                     </fieldset>
                   )}
                   <p>Publish new or edited agents in Agent Studio. Pausing an agent stops new requests.</p>

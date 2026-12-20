@@ -267,3 +267,9 @@ Separate liveness from database, schema, tokenizer, model and worker readiness. 
 One workspace connection selects single-agent RAG or a set of published specialists. In supervisor mode the required legacy agent FK points to one selected specialist for compatibility. It grants no fallback access. Both ends of a handoff must be selected. The coordinator checks binding freshness before each read and scopes clarification history by workspace, channel and a keyed digest of connection, phone and sender.
 
 A signed text creates an encrypted queued request with a unique connection and provider message ID. Background dispatch and startup recovery compete for an atomic claim. Only queued requests resume. A crash during processing requires inspection. Before sending, the worker records an uncertain outcome and clears the queued payload. A successful HTTP response indicates acceptance only. Unknown sends are never automatically retried.
+
+### WhatsApp knowledge and hybrid specialists
+
+Settings derive Knowledge, API and Hybrid labels from explicit, indexed source assignments and current enabled reads. The dashboard submits agent IDs and the displayed revisions for selections with documents. The existing JSON grant list retains string IDs for API-only agents and stores ID and revision pairs for document access. A changed document agent revision requires reselection. Existing string grants never add document access during dispatch.
+
+The WhatsApp planner sees bounded role descriptions and a document route with no inputs for each eligible selection. A hybrid agent also supplies its API routes. Only the original question and scoped clarification context go into retrieval. The server rechecks binding and publication, resolves selected document IDs and rejects absent or out-of-scope evidence. Document output cannot trigger another operation. Private supervisor chat remains API-only.

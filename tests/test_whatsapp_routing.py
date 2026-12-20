@@ -81,3 +81,75 @@ def test_signed_supervisor(client, client_factory, pair, sessions, monkeypatch):
     assert send.call_count == 3
     with sessions() as db:
         assert len(set(db.scalars(select(Run.conversation_id)))) == 2
+
+
+def test_document_and_hybrid_switches(client, pair, sessions, service, monkeypatch):
+    from uuid import UUID
+    from data_connection.db_models import AgentDriveSource
+    from test_agents import DRAFT
+
+    path = "/whatsapp/config"
+    studio = "/agent-studio"
+    tools = client.get(studio).json()["agents"][0]["tool_versions"]
+    ids = []
+    for name, versions in [("Policies", {}), ("Help desk", tools)]:
+        draft = dict(DRAFT, name=name, tool_versions=versions)
+        key = client.post(studio, json=draft).json()["id"]
+        ids.append(key)
+        with sessions() as db:
+            doc = AgentDriveSource(agent_id=UUID(key), name="Notes", item_type="file", drive_item_id="notes",
+                                   mime_type="text/plain", sync_status="indexed")
+            db.add(doc)
+            db.commit()
+        route = studio + "/" + key
+        assert client.put(route, json=dict(draft, revision=1, source_ids=[str(doc.id)])).status_code == 200
+        assert client.post(route + "/status", json=dict(action="publish", revision=2)).status_code == 200
+    agents = client.get(path).json()["agents"]
+    assert {a["kind"] for a in agents} == {"API", "Hybrid", "Knowledge"}
+    send = Mock(return_value=True)
+    monkeypatch.setattr(backend, "_send_whatsapp_text", send)
+    config = dict(phone_config(""), routing_mode="supervisor")
+
+    def deliver(value):
+        raw = json.dumps(dict(entry=[dict(changes=[dict(value=value)])])).encode()
+        signature = hmac.digest(config["app_secret"].encode(), raw, "sha256").hex()
+        assert client.post("/whatsapp/webhook", content=raw,
+                           headers={"X-Hub-Signature-256": "sha256=" + signature}).status_code == 200
+
+    for index, key in enumerate(ids):
+        config.update(allowed_agents=[key], document_revisions={key: 2})
+        assert client.put(path, json=config).status_code == 409
+        config["document_revisions"][key] = 3
+        assert client.put(path, json=config).status_code == 200
+        assert client.get(path).json()["allowed_agents"] == [key]
+        document = key + ":gdrive:notes"
+        service.ask_agent.return_value = dict(answer=["Fixture answer"], sources=[dict(document_id=document)])
+        proposal = plan(monkeypatch, number=index + 1)
+        value = dict(metadata=dict(phone_number_id="123"), messages=[
+            {"id": key, "from": "100", "type": "text", "text": {"body": "What is the policy?"}}])
+        deliver(value)
+        options = proposal.await_args.args[3]["routes"]
+        assert len(options) == index + 1
+        selected = next(a["name"] for a in agents if a["id"] == key)
+        assert {o["agent"] for o in options} == {selected}
+        assert service.ask_agent.call_args.kwargs["document_ids"] == [document]
+        assert send.call_count == index + 1 and send.call_args.args[1] == "Fixture answer"
+    assert not pair[0].hits and not pair[1].hits
+
+    # A result from another agent cannot become a WhatsApp answer.
+    service.ask_agent.return_value = dict(answer=["Wrong agent"], sources=[dict(document_id=ids[0] + ":gdrive:notes")])
+    value["messages"][0]["id"] = "foreign-result"
+    deliver(value)
+    assert send.call_count == 3 and "Wrong agent" not in send.call_args.args[1]
+
+    # An old API-only grant cannot silently gain access to a newly assigned source.
+    from data_connection.db_models import WhatsAppConnection
+    with sessions() as db:
+        db.scalar(select(WhatsAppConnection)).allowed_agents = [key]
+        db.commit()
+    assert next(a for a in client.get(path).json()["agents"] if a["id"] == key)["api_only"]
+    proposal = plan(monkeypatch, number=0)
+    value["messages"][0]["id"] = "existing-grant"
+    deliver(value)
+    assert len(proposal.await_args.args[3]["routes"]) == 1
+    assert service.ask_agent.call_count == 3

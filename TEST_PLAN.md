@@ -117,3 +117,5 @@ Run the following **for each application** with separate workspaces and actual A
 ### WhatsApp supervisor regression
 
 Run `python -m pytest -q tests/test_whatsapp_routing.py tests/test_workspace.py tests/test_baseline.py --postgres` with the disposable cluster setup. Check both challenges, signed delivery, two local HTTPS reads, removal of a specialist, sender separation, concurrent duplicate delivery, recovery across two application lifecycles and uncertain sends. The planner and Meta send are simulated. M03 still needs live authorization.
+
+The WhatsApp routing suite also checks Knowledge, API and Hybrid labels, selection persistence, stale document revisions, switched-off agents, scoped retrieval, foreign results and legacy API grants. Scripted routing and fixture answers do not establish live retrieval quality.

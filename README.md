@@ -260,7 +260,7 @@ Use the public tunnel hostname only for the webhook. Google OAuth should continu
 
 ### Save the connection in Support Studio
 
-Existing connections keep single-agent routing after migration 0008. To use multiple specialists, enable their read tools in API Hub, assign them in Agent Studio and publish each agent. Test the tools privately first. Under **WhatsApp > Routing**, choose **AI Supervisor with selected agents**, switch on the agents and save. Leave saved secrets blank to retain them. Reload to verify the selection. Only grant tools whose results are safe for any sender. The supervisor uses read tools and configured handoffs. Choose one agent for document Q&A.
+Existing connections keep single-agent routing after migration 0008. In Agent Studio, assign indexed files for Knowledge, enabled read tools for API, or both for Hybrid. Describe what the agent handles in Responsibilities and publish it. Test privately first. Under **WhatsApp > Routing**, choose **AI Supervisor with selected agents**, switch on the agents and save. Leave saved secrets blank to retain them. Reload to verify the selection. Select only information safe for any sender. The WhatsApp supervisor chooses one document lookup, API read or configured API handoff per message. Re-select and save document agents after republishing. Existing API-only grants keep their previous access until you save the reviewed selection.
 
 For a new single-agent connection follow these steps.
 

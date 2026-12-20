@@ -2,7 +2,7 @@
 
 **Baseline recorded 19 December 2026 · branch main · application revision a5095be**
 
-**Status** — WhatsApp supervisor selection verified locally. Migration 0008 applied. One eligible agent found. Restart the backend and refresh the dashboard.
+**Status** — WhatsApp supervisor selection verified locally. Migration 0008 applied. Two eligible API agents found in the connected workspace. Restart the backend and refresh the dashboard.
 
 [Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
 
@@ -18,6 +18,12 @@
 | Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
 
 **Planning budget** — About 16 hours remain (estimate including the interruption) under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 12.75 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+
+## T09 WhatsApp document routing follow-up
+
+- About five minutes active within T09. Roughly 16 hours remain on the previous planning estimate. Updated configuration validation, channel grants, coordinator, planner instructions, WhatsApp form, styling, regression tests and documentation. No migration or local configuration change.
+- Full SQLite run passed 83 with three optional skips. Extended routing tests passed all three on SQLite and disposable PostgreSQL. Frontend lint and build passed. The planner, document answers and Meta delivery used fixtures. Live document quality and delivery remain unverified. The private supervisor remains API-only.
+- Read-only inspection found two API agents and no published agents with active assigned documents. Document access requires a reviewed selection after publishing.
 
 ## T09 WhatsApp supervisor selection | 20 December 2026
 

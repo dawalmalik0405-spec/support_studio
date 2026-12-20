@@ -2,7 +2,7 @@
 import json
 import re
 from time import monotonic
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from anyio import from_thread
 from fastapi import HTTPException
@@ -11,6 +11,7 @@ from sqlalchemy import select, text
 
 from data_connection.db_models import WhatsAppConnection
 from data_connection.secret_encryption import decrypt_secret, encrypt_secret
+from studio.agents.service import knowledge_scope, locked, published_agents
 from studio.models import Conversation, Run
 from studio.tools.routes import execute_read
 from . import model
@@ -130,27 +131,86 @@ def dispatch(db, company, route, values, prior, step):
     return response["result"]
 
 
-def coordinate(db, company, manager, question, steps, deadline, *, allowed_agents=None, binding=None):
+def check_binding(db, company, binding):
+    if binding and not db.scalar(select(WhatsAppConnection.id).where(
+            WhatsAppConnection.company_id == company, WhatsAppConnection.id == binding[0],
+            WhatsAppConnection.updated_at == binding[1],
+            WhatsAppConnection.routing_mode == "supervisor").with_for_update()):
+        raise Stop("denied", "WhatsApp permissions changed.")
+
+
+def answer_documents(db, company, binding, rag, specialist, question, steps, deadline):
+    start = monotonic()
+    step = dict(agent_id=specialist["id"], agent_revision=specialist["revision"],
+                kind="knowledge", status="denied")
+    steps.append(step)
+    try:
+        check_binding(db, company, binding)
+        agent, head = locked(db, company, UUID(specialist["id"]), specialist["revision"])
+        if not head or agent.status != "published" or head.snapshot["status"] != "published":
+            raise Stop("denied", "This agent is unavailable.")
+        documents = knowledge_scope(db, agent, head)
+        if not documents:
+            raise Stop("denied", "The assigned documents are unavailable.")
+        if deadline - start < 12:
+            raise TimeoutError
+        result = rag.ask_agent(agent_id=str(agent.id), document_ids=documents, question=question,
+                               k=4, agent_instructions=agent.instructions, agent_tone=agent.tone, max_tokens=300)
+        if not result.get("sources") or any(source.get("document_id") not in documents
+                                            for source in result["sources"]):
+            step["status"] = "unavailable"
+            raise Stop("unavailable", "I could not find an answer in the assigned documents.")
+        answer = "".join(result["answer"]).strip()
+        if monotonic() > deadline:
+            raise TimeoutError
+        if not answer or SENSITIVE.search(answer):
+            raise Stop("denied", "I could not provide a document answer.")
+        step["status"] = "success"
+        return answer[:4096]
+    except HTTPException:
+        raise Stop("denied", "This agent is unavailable.") from None
+    except RuntimeError:
+        step["status"] = "unavailable"
+        raise Stop("unavailable", "Document lookup is unavailable.") from None
+    finally:
+        step["elapsed_ms"] = int((monotonic() - start) * 1000)
+        db.rollback()
+
+
+def coordinate(db, company, manager, question, steps, deadline, *, allowed_agents=None, binding=None, rag=None):
     routes, _ = catalog(db, company)
+    knowledge = []
     if allowed_agents is not None:
-        routes = [r for r in routes if r.first.agent["id"] in allowed_agents and
-                  (not r.second or r.second.agent["id"] in allowed_agents)]
-        if not routes:
-            raise Stop("unavailable", "No enabled tools are available to this channel.")
+        def permitted(agent):
+            return agent["id"] in allowed_agents and allowed_agents[agent["id"]] in (None, agent["revision"])
+
+        routes = [r for r in routes if permitted(r.first.agent) and (not r.second or permitted(r.second.agent))]
+        if rag and binding:
+            knowledge = [a for a in published_agents(db, company)
+                         if a["source_ids"] and allowed_agents.get(a["id"]) == a["revision"]]
     db.rollback()
-    if not routes:
-        raise Stop("unavailable", "Publish an agent with an enabled read tool in Agent Studio first.")
     options = [r.prompt(i) for i, r in enumerate(routes, 1)]
-    if len(routes) > 32 or len(json.dumps(options).encode()) > 11500:
+    for agent in knowledge:
+        options.append(dict(route=len(options) + 1, agent=agent["name"][:100],
+                            role=agent["responsibilities"][:220], description=agent["description"][:140],
+                            operation="Search assigned knowledge documents", inputs={}))
+    if not options:
+        raise Stop("unavailable", "No matching lookup is currently available.")
+    if len(options) > 32 or len(json.dumps(options).encode()) > 11500:
         raise Stop("limit", "Too many published operations for this model. Reduce the active tool set.")
     data = dict(question=question, routes=options)
     choice = from_thread.run(model.propose, manager, model.Choice, model.PLAN, data, deadline)
     if choice.route == 0:
-        raise Stop("unsupported", "No published read tool matches that request.")
+        raise Stop("unsupported", "No published lookup matches that request.")
     if choice.route == -1:
         raise Stop("clarify", "Which lookup do you want? Please include the details to search for.")
-    if not 1 <= choice.route <= len(routes):
+    if not 1 <= choice.route <= len(options):
         raise Stop("denied", "The proposed operation was not authorized.")
+    if choice.route > len(routes):
+        if choice.arguments:
+            raise Stop("denied", "Document lookups do not accept parameters.")
+        return answer_documents(db, company, binding, rag, knowledge[choice.route - len(routes) - 1],
+                                question, steps, deadline)
     route = routes[choice.route - 1]
     values = arguments(route, choice, question)
     result = None
@@ -164,11 +224,7 @@ def coordinate(db, company, manager, question, steps, deadline, *, allowed_agent
                     tool_id=str(capability.tool_id), tool_revision=capability.version, status="denied")
         steps.append(step)
         try:
-            if binding and not db.scalar(select(WhatsAppConnection.id).where(
-                    WhatsAppConnection.company_id == company, WhatsAppConnection.id == binding[0],
-                    WhatsAppConnection.updated_at == binding[1],
-                    WhatsAppConnection.routing_mode == "supervisor").with_for_update()):
-                raise Stop("denied", "WhatsApp permissions changed.")
+            check_binding(db, company, binding)
             result = dispatch(db, company, route, values, result, step)
         except HTTPException as exc:
             if exc.status_code == 422:
@@ -186,7 +242,7 @@ def coordinate(db, company, manager, question, steps, deadline, *, allowed_agent
     return reply(manager, question, route.second or route.first, result, deadline)
 
 
-def run(db, company, manager, request, *, allowed_agents=None, channel="private-dashboard", sender_key=None, binding=None):
+def run(db, company, manager, request, *, allowed_agents=None, channel="private-dashboard", sender_key=None, binding=None, rag=None):
     start = monotonic()
     if SENSITIVE.search(request.message):
         raise HTTPException(422, "Remove credentials from your question.")
@@ -200,7 +256,7 @@ def run(db, company, manager, request, *, allowed_agents=None, channel="private-
     db.commit()
     steps = []
     try:
-        answer = coordinate(db, company, manager, question, steps, start + 100, allowed_agents=allowed_agents, binding=binding)
+        answer = coordinate(db, company, manager, question, steps, start + 100, allowed_agents=allowed_agents, binding=binding, rag=rag)
         status = "success"
     except Stop as exc:
         status, answer = exc.status, exc.message

@@ -241,3 +241,8 @@
 .whatsapp-grants input::before { content: ""; display: block; width: 16px; height: 16px; background: white; border-radius: 50%; }
 .agent-form .whatsapp-grants input:checked { background: #16664a; }
 .whatsapp-grants input:checked::before { transform: translateX(16px); }
+
+.whatsapp-grants p { font-size: 14px; line-height: 1.5; }
+.whatsapp-specialist { display: grid; gap: 4px; overflow-wrap: anywhere; font-size: 15px; }
+.whatsapp-specialist small { color: #52675d; font-size: 13px; font-weight: 400; }
+.whatsapp-grants label + label { border-top: 1px solid #e2e7e2; }

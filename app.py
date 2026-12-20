@@ -347,6 +347,7 @@ class WhatsAppConfigRequest(BaseModel):
     phone_number_id: str
     routing_mode: str = "single"
     allowed_agents: list[str] = Field(default_factory=list, max_length=64)
+    document_revisions: dict[str, int] = Field(default_factory=dict, max_length=64)
     access_token: str = ""
     app_secret: str = ""
     verify_token: str = ""
@@ -873,7 +874,7 @@ def save_whatsapp_config(
     try:
         # The legacy non-null FK anchors the connection, never a fallback route.
         if body.routing_mode == "supervisor" and not body.allowed_agents:
-            raise HTTPException(422, "Select a published agent with enabled tools.")
+            raise HTTPException(422, "Select a published agent with indexed documents or enabled tools.")
         agent_uuid = uuid.UUID(body.allowed_agents[0] if body.routing_mode == "supervisor" else body.agent_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Select a valid agent.") from exc
@@ -933,7 +934,8 @@ def save_whatsapp_config(
             config.encrypted_verify_token = encrypt_secret(body.verify_token.strip())
 
     try:
-        whatsapp_runtime.save(db, workspace.id, config, body.routing_mode, body.allowed_agents)
+        whatsapp_runtime.save(db, workspace.id, config, body.routing_mode, body.allowed_agents,
+                              body.document_revisions)
     except HTTPException:
         db.rollback()
         raise
