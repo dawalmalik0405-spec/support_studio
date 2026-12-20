@@ -284,3 +284,19 @@ def test_webhook_isolates_phone(client, client_factory, monkeypatch):
     assert post(["123"], secret).status_code == 200
     dispatch.assert_called_once()
     assert dispatch.call_args.kwargs["event_id"]
+
+
+def test_terminal_routes_hide_values(client, caplog):
+    caplog.set_level("INFO", logger="uvicorn.error.studio")
+    marker = "private-fixture-marker"
+    client.get("/whatsapp/webhook", params={"hub.verify_token": marker})
+    client.get("/agents/" + marker + "/sources")
+    client.post("/whatsapp/webhook", json={"entry": [], "ignored": marker})
+    client.get("/" + marker)
+    logs = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error.studio"]
+    assert len(logs) == 4
+    assert "GET /whatsapp/webhook 503" in logs[0]
+    assert "GET /agents/{agent_id}/sources" in logs[1]
+    assert "POST /whatsapp/webhook 200" in logs[2]
+    assert "GET <unmatched> 404" in logs[3]
+    assert all(marker not in line for line in logs)

@@ -21,6 +21,8 @@ Assume **one developer** and **38 elapsed hours** from implementation start. No 
 - Drop T10 and T11 first if a task overruns. A local-only demo, unavailable RAG, missing WhatsApp delivery or unverified deployment is a partial result. Document it and seek a scope decision. Do not quietly reduce P0, weaken safeguards, consume rest time or provision cloud resources.
 - Paths marked **new** are proposals. Test IDs link to [TEST_PLAN.md](TEST_PLAN.md). Each row is an acceptance checklist. After execution, record actual hours and evidence in PROGRESS.md, then change status only when the required cases pass.
 
+Verified terminal diagnostics follow-up for T05 and T09 covers sanitized HTTP and processing events. Full playground work remains in T12.
+
 ## P0 · Essential path
 
 | ID · status | Priority | Hours | Depends on | Task and relevant files | Acceptance criteria | Required tests |

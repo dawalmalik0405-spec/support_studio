@@ -24,7 +24,8 @@ def test_supervisor_requires_published_workspace_agent(monkeypatch):
     assert row.routing_mode == "single"
 
 
-def test_signed_supervisor(client, client_factory, pair, sessions, monkeypatch):
+def test_signed_supervisor(client, client_factory, pair, sessions, monkeypatch, caplog):
+    caplog.set_level("INFO", logger="uvicorn.error.studio")
     first, second, link = pair
     assert client.post("/runtime/handoffs", json=link).status_code == 201
     path = "/whatsapp/config"
@@ -49,6 +50,11 @@ def test_signed_supervisor(client, client_factory, pair, sessions, monkeypatch):
     deliver("first")
     assert send.call_count == 1 and send.call_args.args[1] == "available: True"
     assert len(first.hits) == len(second.hits) == 1
+    logs = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error.studio"]
+    for marker in ("POST /whatsapp/webhook 200", "Signature verified", "duplicates=1",
+                   "[Supervisor] API agent=", "[Tool] GET", "Reply accepted by Meta"):
+        assert any(marker in line for line in logs)
+    assert all("Dune" not in line and config["app_secret"] not in line for line in logs)
     with sessions() as db:
         event = db.scalar(select(WhatsAppEvent))
         assert event.state == "accepted" and event.encrypted_request is None

@@ -277,3 +277,7 @@ The WhatsApp planner sees bounded role descriptions and a document route with no
 ### Explicit document references
 
 After channel filtering, the shared supervisor resolves exact filenames case-insensitively against indexed published assignments. A single match bypasses model planning and limits retrieval to that document after rechecking access. Multiple matches ask for clarification. Without a match the usual planner chooses among eligible routes.
+
+### Terminal diagnostics
+
+The outer ASGI request logger wraps framework error responses and reports route templates at response start. A request context filter suppresses Uvicorn's raw access line for this app. The context follows background tasks and worker threads. Recovered jobs without an HTTP context use the worker label. Logs contain operational statuses and short identifiers only.

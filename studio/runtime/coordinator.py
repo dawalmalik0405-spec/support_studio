@@ -12,6 +12,7 @@ from sqlalchemy import select, text
 from data_connection.db_models import WhatsAppConnection
 from data_connection.secret_encryption import decrypt_secret, encrypt_secret
 from studio.agents.service import knowledge_scope, locked, published_agents, sources
+from studio.terminal import event
 from studio.models import Conversation, Run
 from studio.tools.routes import execute_read
 from . import model
@@ -174,12 +175,14 @@ def answer_documents(db, company, binding, rag, specialist, question, steps, dea
             raise Stop("denied", "The assigned documents are unavailable.")
         if deadline - start < 12:
             raise TimeoutError
+        event("[Knowledge] agent=%s documents=%d", agent.id.hex[:8], len(documents))
         result = rag.ask_agent(agent_id=str(agent.id), document_ids=documents, question=question,
                                k=4, agent_instructions=agent.instructions, agent_tone=agent.tone, max_tokens=300)
         if not result.get("sources") or any(source.get("document_id") not in documents
                                             for source in result["sources"]):
             step["status"] = "unavailable"
             raise Stop("unavailable", "I could not find an answer in the assigned documents.")
+        event("[Knowledge] Retrieved %d sources", len(result["sources"]))
         answer = "".join(result["answer"]).strip()
         if monotonic() > deadline:
             raise TimeoutError
@@ -246,6 +249,7 @@ def coordinate(db, company, manager, question, steps, deadline, *, allowed_agent
         steps.append(step)
         try:
             check_binding(db, company, binding)
+            event("[Supervisor] API agent=%s tool=%s", step["agent_id"][:8], capability.tool_id.hex[:8])
             result = dispatch(db, company, route, values, result, step)
         except HTTPException as exc:
             if exc.status_code == 422:
@@ -275,6 +279,7 @@ def run(db, company, manager, request, *, allowed_agents=None, channel="private-
     db.add(Run(id=run_id, company_id=company, conversation_id=conversation_id,
                status="running", elapsed_ms=0, steps=[]))
     db.commit()
+    event("[Supervisor] Started channel=%s", channel)
     steps = []
     try:
         answer = coordinate(db, company, manager, question, steps, start + 100, allowed_agents=allowed_agents, binding=binding, rag=rag)
@@ -290,5 +295,6 @@ def run(db, company, manager, request, *, allowed_agents=None, channel="private-
     row.status, row.elapsed_ms, row.steps = status, elapsed, steps
     row.encrypted_turn = encrypt_secret(json.dumps(dict(question=question, answer=answer)))
     db.commit()
+    event("[Supervisor] %s steps=%d %dms", status, len(steps), elapsed)
     return dict(conversation_id=conversation_id, run_id=run_id, status=status,
                 answer=answer, elapsed_ms=elapsed, steps=steps)

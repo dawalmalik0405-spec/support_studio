@@ -19,6 +19,11 @@
 
 **Planning budget** — About 16 hours remain (estimate including the interruption) under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 12.75 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
 
+## Terminal diagnostics follow-up
+
+- About four minutes active against the previous roughly 16-hour planning estimate. Added shared request logging in studio/terminal.py and app.py, supervisor, knowledge and tool events, webhook queue and acceptance diagnostics and tests. Preserved the operator edit in studio/local_dev.py.
+- Backend suite passed 87 with four optional browser and model checks skipped. Two temporary loopback Uvicorn runs with lifespan disabled verified one GET and POST line per request with raw access logging on and off. Synthetic secret markers were absent. Delivery was mocked. No restart of the operator's process or live provider call.
+
 ## T05 correction | Named document priority
 
 - About three minutes active against the previous roughly 16-hour estimate. Recent private runs chose API reads despite an exact eligible filename. Added scoped filename resolution before model planning in the shared coordinator and a failing-then-passing runtime regression. No schema change.

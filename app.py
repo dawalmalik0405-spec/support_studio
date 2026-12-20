@@ -39,6 +39,7 @@ from studio.agents.routes import router as studio_router
 from studio.runtime.routes import router as runtime_router
 from studio.channels import whatsapp as whatsapp_runtime
 from studio.models import WhatsAppEvent
+from studio.terminal import RequestLog, event as log_event
 from studio.agents import service as specialists
 
 from data_connection.google_drive import (
@@ -69,7 +70,13 @@ async def lifespan(app: FastAPI):
         service.stop()
 
 
-app = FastAPI(title="Support Agent Platform API", lifespan=lifespan)
+class StudioAPI(FastAPI):
+    def build_middleware_stack(self):
+        # Include framework-generated 500 responses in the same sanitized log.
+        return RequestLog(super().build_middleware_stack())
+
+
+app = StudioAPI(title="Support Agent Platform API", lifespan=lifespan)
 app.include_router(api_hub)
 app.include_router(tools_router)
 app.include_router(studio_router)
@@ -1004,6 +1011,7 @@ def _reply_to_whatsapp_message(connection_id: str, sender="", message="", *, eve
             db.commit()
             event = db.get(WhatsAppEvent, event_id)
         try:
+            log_event("[WhatsApp] Processing incoming text")
             version = config.updated_at
             if event:
                 sender, message, stamp = json.loads(decrypt_secret(event.encrypted_request))
@@ -1026,6 +1034,7 @@ def _reply_to_whatsapp_message(connection_id: str, sender="", message="", *, eve
                 head = specialists.latest(db, agent)
                 if head and (agent.status != "published" or head.snapshot["status"] != "published"):
                     return
+                log_event("[WhatsApp] Single agent knowledge lookup agent=%s", agent.id.hex[:8])
                 result = service.ask_agent(
                     agent_id=str(agent.id), document_ids=specialists.knowledge_scope(db, agent, head),
                     question=message, k=4, agent_instructions=agent.instructions,
@@ -1041,6 +1050,7 @@ def _reply_to_whatsapp_message(connection_id: str, sender="", message="", *, eve
                 db.commit()
             accepted = _send_whatsapp_text(sender, answer, decrypt_secret(config.encrypted_access_token),
                                            config.phone_number_id)
+            log_event("[WhatsApp] %s", "Reply accepted by Meta" if accepted else "Reply acceptance unconfirmed")
             if event and accepted:
                 event.state = "accepted"
                 db.commit()
@@ -1049,6 +1059,7 @@ def _reply_to_whatsapp_message(connection_id: str, sender="", message="", *, eve
             logger.error("Could not process a WhatsApp message.")
         finally:
             if event and event.state == "processing":
+                log_event("[WhatsApp] Message skipped before send")
                 event.state = "skipped"
                 event.encrypted_request = None
                 db.commit()
@@ -1125,6 +1136,8 @@ async def receive_whatsapp_webhook(request: Request, background_tasks: Backgroun
         ).hexdigest()
         if not hmac.compare_digest(signature, expected):
             raise HTTPException(status_code=401, detail="Invalid webhook signature.")
+        log_event("[WhatsApp] Signature verified")
+        queued = duplicates = 0
         for value in values:
             messages = value.get("messages", [])
             if not isinstance(messages, list) or len(messages) > 100:
@@ -1154,9 +1167,12 @@ async def receive_whatsapp_webhook(request: Request, background_tasks: Backgroun
                             WhatsAppEvent.connection_id == config.id,
                             WhatsAppEvent.provider_message_id == provider_id)):
                         raise
+                    duplicates += 1
                     continue
+                queued += 1
                 background_tasks.add_task(_reply_to_whatsapp_message, str(config.id), event_id=event.id)
         db.commit()
+        log_event("[WhatsApp] Queued=%d duplicates=%d", queued, duplicates)
     finally:
         db.close()
     return {"status": "ok"}

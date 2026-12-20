@@ -128,6 +128,8 @@ uvicorn app:app --host localhost --port 8000 --no-access-log
 
 Startup loads both local models and reconciles the local uploads index. Wait for `Application startup complete` and `Qwen3 model is ready`. Check `GET /ready` locally for model process health and access to the expected database columns. This does not test tokenizer availability, provider delivery or answer quality. Keep URL query strings out of access logs because provider callbacks may contain credentials.
 
+At the default INFO level, Support Studio prints the HTTP method, route template, response status and time to response headers even with `--no-access-log`. A short request ID links related lines. Dynamic path values, headers, query strings and bodies are omitted. An unmatched or intercepted request can show `<unmatched>`. For WhatsApp, a webhook 200 acknowledges receipt. Look for the separate processing, supervisor, knowledge or tool events and the Meta acceptance line. Acceptance does not prove delivery. Agent and tool references are shortened IDs.
+
 Terminal 2:
 
 ```powershell
@@ -300,4 +302,4 @@ The app needs enough RAM for the chosen quantized models; startup errors about m
 - `app.py` contains the FastAPI routes and starts/stops the RAG service with the application lifecycle.
 - `frontend/src/App.jsx` contains the React dashboard, agent management, Drive indexing, chat testing, and WhatsApp setup pages.
 - `data_connection/db_models.py` contains the PostgreSQL models. Alembic migrations live under `migrations/`. Importing the models does not create tables.
-- `rag/main.py` is a terminal-only RAG test harness. For the platform, start the API with `uvicorn app:app --host localhost --port 8000`.
+- `rag/main.py` is a terminal-only RAG test harness. For the platform, start the API with `uvicorn app:app --host localhost --port 8000 --no-access-log`.

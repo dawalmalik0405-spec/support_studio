@@ -1,6 +1,5 @@
 import asyncio
 import json
-import logging
 from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -17,12 +16,12 @@ from studio.api_hub.routes import storage, workspace
 from studio.models import ApiConnection, Tool, ToolCredential
 from studio.policy.reads import check_contract, destination, project, request_body, request_path
 from studio.policy import local
+from studio.terminal import event
 from . import transport
 from .detection import suggest
 from .service import change, connect_catalog, describe, owned
 
 router = APIRouter(prefix="/tools")
-logger = logging.getLogger(__name__)
 
 
 class Revision(BaseModel):
@@ -191,8 +190,8 @@ def execute_read(tool, doc, op, credential, arguments, body_value, *, detect=Fal
                 raise HTTPException(502, "Could not infer a safe schema. Try a representative response or use Edit.") from None
             raise HTTPException(502, "Response failed output validation.") from None
     except HTTPException as exc:
-        logger.info("Tool test %s status=%d elapsed_ms=%d", trace_id, exc.status_code, (monotonic() - started) * 1000)
+        event("[Tool] %s tool=%s status=%d %dms", op["method"], tool.id.hex[:8], exc.status_code, (monotonic() - started) * 1000)
         raise
     elapsed = int((monotonic() - started) * 1000)
-    logger.info("Tool test %s status=200 elapsed_ms=%d", trace_id, elapsed)
+    event("[Tool] %s tool=%s status=200 %dms", op["method"], tool.id.hex[:8], elapsed)
     return {("suggestion" if detect else "result"): output, "elapsed_ms": elapsed, "trace_id": trace_id}
