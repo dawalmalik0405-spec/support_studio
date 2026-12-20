@@ -276,7 +276,7 @@ The WhatsApp planner sees bounded role descriptions and a document route with no
 
 ### Explicit document references
 
-After channel filtering, the shared supervisor resolves exact filenames case-insensitively against indexed published assignments. A single match bypasses model planning and limits retrieval to that document after rechecking access. Multiple matches ask for clarification. Without a match the usual planner chooses among eligible routes.
+After channel filtering, the shared supervisor resolves exact filenames case-insensitively against indexed published assignments. A single match bypasses model planning and limits retrieval to that document after rechecking access. Exact matches outrank a unique trailing-s variant of the filename stem. Multiple matches or unresolved references to TXT, PDF, DOCX, PNG or JPEG files stop before planning. The unavailable status prevents reusing the failed filename in clarification context. Other questions use the normal planner.
 
 ### Terminal diagnostics
 

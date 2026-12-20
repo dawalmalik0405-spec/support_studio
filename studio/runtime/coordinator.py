@@ -140,22 +140,39 @@ def check_binding(db, company, binding):
         raise Stop("denied", "WhatsApp permissions changed.")
 
 
+FILE_REFERENCE = re.compile(r"\w\.(?:txt|pdf|docx|png|jpe?g)(?![\w-]|\.\w)", re.I)
+
+
+def mentions_filename(question, name):
+    pattern = r"(?<![\w.-])" + re.escape(name) + r"(?![\w-]|\.\w)"
+    return re.search(pattern, question, re.IGNORECASE)
+
+
 def named_document(db, company, knowledge, question):
-    """Resolve a filename only among the current channel's published assignments."""
+    """Resolve names only inside published channel grants. Never send a file miss to search."""
     assignments = {(a["id"], source_id): a for a in knowledge for source_id in a["source_ids"]}
-    if not assignments:
-        return None
-    matches = []
-    for source in sources(db, company):
+    exact, variants = [], []
+    for source in sources(db, company) if assignments else ():
         agent = assignments.get((str(source.agent_id), str(source.id)))
         if not agent or not source.name:
             continue
-        pattern = r"(?<![\w.-])" + re.escape(source.name) + r"(?![\w-]|\.\w)"
-        if re.search(pattern, question, re.IGNORECASE):
-            matches.append((agent, f"{source.agent_id}:gdrive:{source.drive_item_id}"))
+        match = (agent, f"{source.agent_id}:gdrive:{source.drive_item_id}")
+        if mentions_filename(question, source.name):
+            exact.append(match)
+            continue
+        stem, dot, extension = source.name.rpartition(".")
+        if dot and len(stem) >= 4 and stem[-1].isalpha():
+            alternate = stem[:-1] if stem.lower().endswith("s") else stem + "s"
+            if mentions_filename(question, alternate + dot + extension):
+                variants.append(match)
+    matches = exact or variants
     if len(matches) > 1:
-        raise Stop("clarify", "Multiple documents match. Select the relevant agent and ask about one file.")
-    return matches[0] if matches else None
+        raise Stop("unavailable", "Multiple documents match. Please give one unique, exact filename.")
+    if matches:
+        return matches[0]
+    if FILE_REFERENCE.search(question):
+        raise Stop("unavailable", "I couldn't find that document here. Please check the filename and try again.")
+    return None
 
 
 def answer_documents(db, company, binding, rag, specialist, question, steps, deadline, document_id=None):

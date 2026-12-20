@@ -103,7 +103,7 @@ def test_document_and_hybrid_switches(client, pair, sessions, service, monkeypat
         key = client.post(studio, json=draft).json()["id"]
         ids.append(key)
         with sessions() as db:
-            doc = AgentDriveSource(agent_id=UUID(key), name="Notes", item_type="file", drive_item_id="notes",
+            doc = AgentDriveSource(agent_id=UUID(key), name="requirements.txt", item_type="file", drive_item_id="notes",
                                    mime_type="text/plain", sync_status="indexed")
             db.add(doc)
             db.commit()
@@ -159,3 +159,25 @@ def test_document_and_hybrid_switches(client, pair, sessions, service, monkeypat
     deliver(value)
     assert len(proposal.await_args.args[3]["routes"]) == 1
     assert service.ask_agent.call_count == 3
+
+    # A filename typo must never send this document question to a web API.
+    question = "What package are listed in my requirement.txt files"
+    def ask_file(mid, text=question):
+        value["messages"][0].update(id=mid, text={"body": text})
+        deliver(value)
+        return send.call_args.args[1]
+
+    proposal = plan(monkeypatch, number=1)
+    assert "filename" in ask_file("ungranted-file")
+    assert service.ask_agent.call_count == 3
+    assert client.put(path, json=config).status_code == 200
+    service.ask_agent.return_value = dict(answer=["Fixture packages"], sources=[dict(document_id=document)])
+    assert ask_file("singular") == "Fixture packages"
+    assert service.ask_agent.call_args.kwargs["document_ids"] == [document]
+    assert "filename" in ask_file("unknown", "What is in my private.txt?")
+    config.update(allowed_agents=ids, document_revisions={k: 3 for k in ids})
+    assert client.put(path, json=config).status_code == 200
+    assert "Multiple" in ask_file("ambiguous")
+    assert service.ask_agent.call_count == 4
+    proposal.assert_not_awaited()
+    assert not pair[0].hits and not pair[1].hits

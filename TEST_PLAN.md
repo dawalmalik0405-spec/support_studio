@@ -127,3 +127,5 @@ Repeat private document routing with extra model arguments for query, filename, 
 Test named document priority with an API-biased proposal, mixed capitalization, punctuation and a longer unrelated filename. Verify the exact match bypasses planning and both API fixtures.
 
 Check terminal logs for GET and POST with Uvicorn access logging enabled and disabled. Expect one line per response with no synthetic query, path parameter, header or payload values. Verify signed webhook queue, duplicate, supervisor, tool and send acceptance markers with mocked delivery.
+
+Replay a signed WhatsApp question with a missing final s in an assigned filename. Verify retrieval from the unique assigned document, denial for an API-only grant, and no planner calls or API traffic for unknown or ambiguous supported filenames.

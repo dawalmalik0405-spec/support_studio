@@ -19,6 +19,11 @@
 
 **Planning budget** — About 16 hours remain (estimate including the interruption) under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 12.75 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
 
+## WhatsApp filename correction
+
+- About two minutes active against the prior roughly 16-hour estimate. The shared coordinator now resolves a unique trailing-s filename variant within channel grants. Unresolved supported filenames stop before API selection. No settings or database changes.
+- Read-only inspection confirmed the reported spelling resolves to the same authorized source as the exact filename. The signed webhook regression failed before the fix and passed afterward. All 14 runtime and WhatsApp tests passed with local inference enabled, fixture retrieval and mocked sends. Live answer quality remains unverified.
+
 ## Terminal diagnostics follow-up
 
 - About four minutes active against the previous roughly 16-hour planning estimate. Added shared request logging in studio/terminal.py and app.py, supervisor, knowledge and tool events, webhook queue and acceptance diagnostics and tests. Preserved the operator edit in studio/local_dev.py.
