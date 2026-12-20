@@ -32,6 +32,8 @@ This hackathon instance has no user login. Anyone who can reach the management d
 
 The Google OAuth web client must contain the exact redirect URI sent by the backend. The callback is configurable through backend-only `GOOGLE_REDIRECT_URI`; local development defaults to `http://localhost:8000/google/callback`. For the hosted dashboard, configure the backend with the hosted callback URL and add that exact URL under **Authorized redirect URIs** on the same Google client used by the backend. The Amplify callback route in `frontend/amplify.jsonc` forwards `/google/callback` to the EC2 callback endpoint. Redeploy Amplify after changing the route.
 
+For hackathon demonstrations, use the Google account `dawalmalik0405@gmail.com` to authorize Google Drive. This is the demo account email only; testers must sign in to Google themselves. No password or OAuth token is stored in this repository.
+
 Google Picker also needs the Amplify site origin in the browser API key’s website referrer restrictions, and the Picker API enabled. Never put the OAuth client secret, token encryption key, or backend credentials in Amplify frontend variables. A Google `redirect_uri_mismatch` means the request URI and saved client URI differ. A callback 404 means the Amplify route has not reached an active deployment.
 
 ### WhatsApp and website chat
