@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Support chat</title>
+  <link rel="stylesheet" href="../chat.css">
+  <script defer src="../chat.js"></script>
+</head>
+<body data-site="{{site}}" data-ticket="{{ticket}}">
+  <button id="launcher" aria-label="Open support chat">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 25 3 29V10a7 7 0 0 1 7-7h12a7 7 0 0 1 7 7v8a7 7 0 0 1-7 7Z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M10 12h12M10 17h7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+  </button>
+  <main hidden>
+    <header><img hidden alt=""><strong></strong><button id="close" aria-label="Close chat">×</button></header>
+    <section role="log" aria-label="Conversation"></section>
+    <div id="notice" role="status"></div>
+    <form>
+      <input maxlength="1600" required aria-label="Message" autocomplete="off" placeholder="Type a message…">
+      <button type="submit">Send</button>
+    </form>
+  </main>
+</body>
+</html>

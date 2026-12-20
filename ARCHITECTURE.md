@@ -281,3 +281,11 @@ After channel filtering, the shared supervisor resolves exact filenames case-ins
 ### Terminal diagnostics
 
 The outer ASGI request logger wraps framework error responses and reports route templates at response start. A request context filter suppresses Uvicorn's raw access line for this app. The context follows background tasks and worker threads. Recovered jobs without an HTTP context use the worker label. Logs contain operational statuses and short identifiers only.
+
+### Website channel in migration 0009
+
+One deployment per workspace stores a public UUID, enabled flag, versioned appearance, exact origins and reviewed agent revisions. Private GET and PUT /website use dashboard scope and optimistic revision checks. Both routing modes invoke the same read-only coordinator. Single mode restricts its catalog to one specialist. Website grants are independent of WhatsApp. Check publication and deployment freshness at dispatch and again before returning an answer.
+
+FastAPI serves the loader and isolated iframe from studio/channels/widget. The frame requires an approved parent origin referrer, restricts frame ancestors with CSP and sends only validated sizing messages to the parent. HTTP is limited to local development. An encrypted 24-hour handle binds the public deployment and parent. The iframe stores it in sessionStorage when available, omits credentials on requests and sends the handle in the body. Dashboard cookies are stripped server-side. History uses a digest of the handle, workspace and channel and returns ten encrypted-at-rest turns at most. Model context is limited to a previous clarification. No visitor can set a workspace, tool, agent or conversation ID.
+
+Per-process limits allow ten messages per visitor, sixty per deployment and three hundred overall per minute, with three concurrent website model runs. Shared quotas and production hosting remain deployment work. Only anonymous public reads are supported. No new write approvals or identity assertions.

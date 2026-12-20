@@ -1,0 +1,25 @@
+.web-grid { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:24px; align-items:start }
+.web-grid fieldset,.web-grid aside,.web-grid aside .setup-card { display:grid; gap:16px; min-width:0; border:0; margin:0; padding:0 }
+.web-grid .setup-card,.web-grid aside .setup-card { padding:24px; border:1px solid #dee6e1 }
+.web-grid :is(p,small) { display:block; color:#52665d; font-size:14px; font-weight:400; line-height:1.5; margin:4px 0; overflow-wrap:anywhere }
+.web-grid h3 { margin:0; font-size:18px }
+.web-grid label { font-size:14px }
+.web-grid label.web-row { display:flex; flex-direction:row; align-items:center; justify-content:space-between; padding:12px 0; border-bottom:1px solid #e4eae5; overflow-wrap:anywhere }
+.web-row input[role=switch] { appearance:none; flex:0 0 42px; width:42px; padding:3px; border-radius:18px; background:#7a887f; cursor:pointer }
+.web-row input:before { content:""; display:block; width:18px; height:18px; border-radius:50%; background:white }
+.web-row input:checked { background:#19644d }
+.web-row input:checked:before { transform:translateX(16px) }
+.web-grid input:not([type=checkbox]),.web-grid textarea,.web-grid select { font-size:14px; width:100%; border-radius:8px; border:1px solid #dce5de; padding:10px; resize:vertical }
+.web-grid textarea { min-height:72px }
+.web-grid input[type=color] { height:42px; padding:3px }
+.web-controls { display:grid; grid-template-columns:1fr 2fr; gap:12px }
+.web-preview { background:#eff3ef; border-radius:14px; padding:20px; display:flex; flex-direction:column; gap:12px }
+.web-preview>div { background:#f8faf8; width:min(100%,310px); border-radius:16px; overflow:hidden; box-shadow:0 6px 20px #172e2214 }
+.web-preview strong,.web-preview>span { display:flex; gap:10px; align-items:center; background:var(--accent); color:var(--preview-ink); padding:16px; overflow-wrap:anywhere }
+.web-preview img { width:30px; height:30px; border-radius:50% }
+.web-preview p { margin:18px 16px 60px; background:white; padding:12px; border-radius:12px; white-space:pre-wrap }
+.web-preview footer { padding:16px; background:white; color:#65726c }
+.web-preview>span { border-radius:50%; width:52px; height:52px; justify-content:center }
+.web-grid [role=alert] { color:#972e16 }
+.topbar .main-nav { gap:clamp(12px,1.7vw,28px); white-space:nowrap; overflow-x:auto; min-width:0 }
+@media(max-width:850px){ .web-grid { grid-template-columns: minmax(0,1fr) } .topbar .main-nav { flex-shrink:1 } }

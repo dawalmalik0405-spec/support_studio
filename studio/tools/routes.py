@@ -61,14 +61,14 @@ async def verify_destination(host):
         raise HTTPException(422, "Cannot resolve this server. Check the HTTPS base URL.") from None
 
 
-def body(model):
+def body(model, label="Tool"):
     async def parse(request: Request):
         raw = bytearray()
         try:
             async with asyncio.timeout(8):
                 async for chunk in request.stream():
                     if len(raw) + len(chunk) > 16384:
-                        raise HTTPException(413, "Tool input too large.")
+                        raise HTTPException(413, f"{label} input too large.")
                     raw.extend(chunk)
             data = decode(bytes(raw), "application/json")
             serialized = json.dumps(data, ensure_ascii=False, allow_nan=False)
@@ -77,7 +77,7 @@ def body(model):
             serialized.encode()
             return model.model_validate(data)
         except (ValueError, RecursionError):
-            raise HTTPException(422, "Invalid tool fields.") from None
+            raise HTTPException(422, f"Invalid {label.lower()} fields.") from None
         except TimeoutError:
             raise HTTPException(408, "Request timed out.") from None
     return parse

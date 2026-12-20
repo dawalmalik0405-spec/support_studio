@@ -131,3 +131,13 @@ class ToolCredential(Base):
     company_id: Mapped[UUID]
     ciphertext: Mapped[str]
     key_version: Mapped[int]
+
+
+class WebsiteDeployment(Base):
+    __tablename__ = "website_deployments"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    company_id: Mapped[UUID] = mapped_column(ForeignKey("companies.id"), unique=True)
+    revision: Mapped[int]
+    enabled: Mapped[bool]
+    settings: Mapped[dict] = mapped_column(JSON)

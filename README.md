@@ -194,9 +194,18 @@ Use migration `0006_agent_revisions` on a backed-up installation. Restart the ba
 
 Previously configured WhatsApp agents keep their direct knowledge replies until edited or rebound. After saving in Agent Studio, publish to resume replies. Published agents still require a separate WhatsApp connection.
 
+### Website Chat
+
+1. After backing up and upgrading to migration 0009, restart the API and refresh the dashboard. Publish specialists in Agent Studio with information suitable for every visitor. The website has its own switches. Review and select agents again after republishing.
+2. Open **Website Chat**. Add the exact origin of each website, including scheme and any port. For local testing use a separate site such as `http://localhost:3000`. For production supply HTTPS and list www and bare domains separately. Select a single agent or the AI Supervisor, choose agents, customize the chat, enable it and save.
+3. For local testing leave **Chat service origin** at the local FastAPI address. For a live site enter the public HTTPS origin serving the widget routes. This field controls the copied script. It does not deploy a server. Copy the snippet into your site's HTML immediately before `</body>` and rebuild or redeploy the site. For Vite edit the root index.html. The host page needs no application backend.
+4. Open the allowed page, ask a question and reload the page in that tab. The widget restores up to ten prior exchanges for up to 24 hours when browser storage permits. Only the previous clarification is available to the planner. A new browser profile starts fresh. Saved theme changes appear on refresh without changing the snippet. Disabling blocks requests immediately.
+
+Keep the dashboard, model and management routes private. For a public install, proxy only `/widget/widget.js`, `/widget/chat.js`, `/widget/chat.css`, `/widget/{deployment-id}/frame` and `/widget/{deployment-id}/chat` for the website. Preserve Host and the iframe's origin referrer. The embedding page must permit scripts and frames from the chat service. A missing origin referrer, mismatched site or disabled deployment prevents the launcher from appearing. Use only public data. Origin checks cannot establish who a visitor is.
+
 ### AI Supervisor in Test chat
 
-Use migration `0008_whatsapp_supervisor` after backup and rehearsal. HTTPX 0.28.1 is now a runtime dependency. Restart the backend and refresh the browser. The private dashboard uses the local llama.cpp service. Never expose management routes publicly.
+Use migration `0009_website` after backup and rehearsal. HTTPX 0.28.1 is now a runtime dependency. Restart the backend and refresh the browser. The private dashboard uses the local llama.cpp service. Never expose management routes publicly.
 
 1. In Agent Studio, describe the specialist's responsibilities and assign indexed documents, enabled API reads or both. Save and publish. Updating or re-enabling a tool requires reviewing its assignment and publishing again.
 2. Open **Test chat → AI Supervisor**. Ask a specific question such as “Search the web for spring flowers” with a published search tool. Relevant inputs can reach the real connected API and incur credits. Keep secrets out of chat. For a document lookup, include the exact filename in your question. A unique authorized filename takes priority over API tools. The supervisor also accepts a missing or extra final s before the extension. If a supported filename is unavailable or ambiguous, check the spelling and agent selection. Check the agent name and Knowledge or API label below the answer. Test chat includes all eligible published agents in the workspace. WhatsApp switches apply only to WhatsApp.

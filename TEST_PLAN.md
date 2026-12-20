@@ -129,3 +129,7 @@ Test named document priority with an API-biased proposal, mixed capitalization, 
 Check terminal logs for GET and POST with Uvicorn access logging enabled and disabled. Expect one line per response with no synthetic query, path parameter, header or payload values. Verify signed webhook queue, duplicate, supervisor, tool and send acceptance markers with mocked delivery.
 
 Replay a signed WhatsApp question with a missing final s in an assigned filename. Verify retrieval from the unique assigned document, denial for an API-only grant, and no planner calls or API traffic for unknown or ambiguous supported filenames.
+
+### T08 website checks
+
+Run tests/test_website.py and tests/test_website_browser.py on disposable PostgreSQL with STUDIO_TEST_CHROME set. Include tests/test_dashboard.py for snippet generation. Browser tests use separate loopback origins and a temporary Chrome profile. Scripted planning selects two real local TLS reads. Verify correct mapping, inert welcome markup, frame reload with no repeated reads and a second visitor with no history. Exercise origin, disabled state, expiry, forged inputs, quotas, stale settings, single-agent scope and pause denials.

@@ -2,7 +2,7 @@
 
 **Baseline recorded 19 December 2026 · branch main · application revision a5095be**
 
-**Status** — WhatsApp supervisor selection verified locally. Migration 0008 applied. Two eligible API agents found in the connected workspace. Restart the backend and refresh the dashboard.
+**Status** - Website Chat verified on separate local origins. Local migration 0009 applied. Restart FastAPI and refresh the dashboard. No public deployment or enabled customer site.
 
 [Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
 
@@ -10,14 +10,22 @@
 
 | State | Items |
 |---|---|
-| Verified complete | T00 audit, T01 baseline, T02 API Hub, WhatsApp ownership repair, T03 tools, T04 Agent Studio and T05 supervisor. |
+| Verified complete | T00 audit, T01 baseline, T02 API Hub, WhatsApp ownership repair, T03 tools, T04 Agent Studio, T05 supervisor and T08 website chat for public reads. |
 | In progress | T09 read-only routing slice verified ahead of T06. Full channel acceptance remains open. |
-| Next recommended | **T06** sensitive action approvals for one disposable sandbox operation. |
-| Pending P0 | T06–T09, T12–T15. Existing components still need their task-specific acceptance tests. |
+| Next recommended | User verification on a local website. Public deployment requires a separate host decision. |
+| Pending P0 | T06, T07, remaining T09 and T12–T15. Existing components still need their task-specific acceptance tests. |
 | Conditional P1 | T10 dependency suggestions and T11 cards/tables only after P0 is stable. |
 | Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
 
-**Planning budget** — About 16 hours remain (estimate including the interruption) under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 12.75 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+**Planning budget** — About 13 hours remain (rough estimate including gaps) under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 11 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+
+## T08 website integration | 20 December 2026
+
+- About 15 minutes active estimated within the 1.75-hour allocation. Authorized website reads ahead of the pending T06 sandbox task. The four-hour buffer leaves insufficient capacity for every remaining estimate on a continuous clock. Reconfirm timing before any release work.
+- Added private React setup, preview, snippet, FastAPI website adapter, isolated HTML/CSS/JS widget, deployment ORM and migration 0009. Updated runtime bindings, bounded input parser, private ingress, baseline and dashboard checks, website integration and browser suites and operator docs. No added dependencies.
+- Frontend lint and production build passed. Full disposable suite passed 92 with three optional model skips. Final expanded website suite passed five on disposable PostgreSQL including headless Chrome, scoped knowledge, invalid resize messages and a separate test site. Chrome saved settings and generated a snippet. The embedded frame rendered inert markup, performed two actual loopback HTTPS reads and restored history without repeating them. Planner and document retrieval were simulated. No external services or public deployment tested.
+- Approved encrypted backup verified and restored in a password-protected disposable cluster. Rehearsed, applied and rechecked migration 0009. All 17 existing tables retained their rows. New table empty. No operator deployment created. Quotas are process-local and iframe storage may be restricted by the browser.
+- Separate follow-up noted during review. WhatsApp single-agent save can reference an uninitialized variable when the request still carries supervisor selections. Outside T08.
 
 ## WhatsApp filename correction
 

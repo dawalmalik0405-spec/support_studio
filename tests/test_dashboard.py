@@ -162,7 +162,7 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                 time.sleep(0.05)
             assert server.started
             profile = tmp_path / "browser"
-            for run in range(9):
+            for run in range(10):
                 if run == 1:
                     page.write_text(page.read_text(encoding="utf-8").replace(
                         "</body>", '<script src="/assets/check.js"></script></body>'), encoding="utf-8")
@@ -304,6 +304,25 @@ new MutationObserver(() => {
   }
 }).observe(document, {childList:true,subtree:true,attributes:true});
 """, encoding="utf-8")
+                if run == 9:
+                    script.write_text("""
+let stage = 0;
+new MutationObserver(() => {
+  const find = text => [...document.querySelectorAll('button')].find(b => b.textContent.includes(text));
+  const sites = document.querySelector('.web-grid textarea');
+  const switches = document.querySelectorAll('.web-grid input[role=switch]');
+  if (!stage && find('Website Chat')) {
+    stage++; find('Website Chat').click();
+  } else if (stage === 1 && switches.length > 1 && !sites.matches(':disabled')) {
+    stage++;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(sites, 'https://example.invalid');
+    sites.dispatchEvent(new Event('input', { bubbles: true }));
+    switches[0].click();
+    switches[1].click();
+    queueMicrotask(() => find('Save website settings').click());
+  }
+}).observe(document, {childList:true,subtree:true,attributes:true});
+""", encoding="utf-8")
                 result = subprocess.run([
                     os.environ["STUDIO_TEST_CHROME"], "--headless", "--no-first-run",
                     f"--user-data-dir={profile}", "--disable-background-networking",
@@ -313,6 +332,9 @@ new MutationObserver(() => {
                 ], capture_output=True, check=True, timeout=40)
                 if run == 0:
                     assert b"Your support workspace" in result.stdout
+                elif run == 9:
+                    assert b"Copy embed code" in result.stdout and b"data-deployment-id" in result.stdout, seen
+                    assert seen.count(("/website", 200)) == 2
                 elif run == 8:
                     assert b"Search fixture" in result.stdout and b"runtime-step" in result.stdout, [s for _, s in seen]
                     fetch.assert_awaited_once()

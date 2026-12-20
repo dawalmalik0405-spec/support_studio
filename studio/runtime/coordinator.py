@@ -1,6 +1,7 @@
 """One planning decision, at most two reads, then evidence selection without tools."""
 import json
 import re
+from dataclasses import dataclass
 from time import monotonic
 from uuid import UUID, uuid4
 
@@ -13,7 +14,7 @@ from data_connection.db_models import WhatsAppConnection
 from data_connection.secret_encryption import decrypt_secret, encrypt_secret
 from studio.agents.service import knowledge_scope, locked, published_agents, sources
 from studio.terminal import event
-from studio.models import Conversation, Run
+from studio.models import Conversation, Run, WebsiteDeployment
 from studio.tools.routes import execute_read
 from . import model
 from .catalog import authorize, catalog, check_link, safe_field
@@ -29,7 +30,7 @@ class Stop(Exception):
 
 
 def conversation(db, company, conversation_id, channel=CHANNEL, sender_key=None):
-    if channel == "whatsapp":
+    if channel in ("whatsapp", "website"):
         # Serialize first contact so concurrent deliveries reuse one conversation.
         if db.get_bind().dialect.name == "postgresql":
             db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": int(sender_key[:15], 16)})
@@ -132,7 +133,19 @@ def dispatch(db, company, route, values, prior, step):
     return response["result"]
 
 
+@dataclass(frozen=True)
+class WebsiteBinding:
+    deployment: UUID
+    revision: int
+
+
 def check_binding(db, company, binding):
+    if isinstance(binding, WebsiteBinding):
+        if not db.scalar(select(WebsiteDeployment.id).where(
+                WebsiteDeployment.company_id == company, WebsiteDeployment.id == binding.deployment,
+                WebsiteDeployment.revision == binding.revision, WebsiteDeployment.enabled.is_(True)).with_for_update()):
+            raise Stop("denied", "Website permissions changed.")
+        return
     if binding and not db.scalar(select(WhatsAppConnection.id).where(
             WhatsAppConnection.company_id == company, WhatsAppConnection.id == binding[0],
             WhatsAppConnection.updated_at == binding[1],
@@ -288,7 +301,7 @@ def run(db, company, manager, request, *, allowed_agents=None, channel="private-
     start = monotonic()
     if SENSITIVE.search(request.message):
         raise HTTPException(422, "Remove credentials from your question.")
-    if channel != CHANNEL and (channel != "whatsapp" or not sender_key or not binding or not allowed_agents):
+    if channel != CHANNEL and (channel not in ("whatsapp", "website") or not sender_key or not binding or not allowed_agents):
         raise HTTPException(403, "Channel unavailable.")
     conversation_id, context = conversation(db, company, request.conversation_id, channel, sender_key)
     question = (context + "\n" + request.message).strip()
@@ -310,7 +323,8 @@ def run(db, company, manager, request, *, allowed_agents=None, channel="private-
     elapsed = int((monotonic() - start) * 1000)
     row = db.scalar(select(Run).where(Run.company_id == company, Run.id == run_id))
     row.status, row.elapsed_ms, row.steps = status, elapsed, steps
-    row.encrypted_turn = encrypt_secret(json.dumps(dict(question=question, answer=answer)))
+    row.encrypted_turn = encrypt_secret(json.dumps(dict(question=request.message if channel == "website" else question,
+                                                       answer=answer)))
     db.commit()
     event("[Supervisor] %s steps=%d %dms", status, len(steps), elapsed)
     return dict(conversation_id=conversation_id, run_id=run_id, status=status,

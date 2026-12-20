@@ -38,6 +38,7 @@ from studio.tools.routes import router as tools_router
 from studio.agents.routes import router as studio_router
 from studio.runtime.routes import router as runtime_router
 from studio.channels import whatsapp as whatsapp_runtime
+from studio.channels.web import router as website_router, WidgetCookies
 from studio.models import WhatsAppEvent
 from studio.terminal import RequestLog, event as log_event
 from studio.agents import service as specialists
@@ -81,12 +82,12 @@ app.include_router(api_hub)
 app.include_router(tools_router)
 app.include_router(studio_router)
 app.include_router(runtime_router)
+app.include_router(website_router)
 
 
 @app.middleware("http")
 async def private_dashboard(request: Request, call_next):
-    # Only the Meta endpoint belongs on the public development tunnel.
-    if request.url.path != "/whatsapp/webhook":
+    if request.scope["path"] != "/whatsapp/webhook" and not request.scope["path"].startswith("/widget/"):
         local = {"127.0.0.1", "::1", "localhost"}
         if (not request.client or request.client.host not in local
                 or request.url.hostname not in local
@@ -114,6 +115,9 @@ app.add_middleware(
     same_site="lax",
     https_only=False,  # Local development only
 )
+
+app.add_middleware(WidgetCookies)
+
 
 @app.get("/")
 def home():

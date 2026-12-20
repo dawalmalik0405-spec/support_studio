@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
+import WebsiteChat from "./features/WebsiteChat";
 import ApiHub from "./features/ApiHub";
 import AgentStudio from "./features/AgentStudio";
 import Handoffs from "./features/Handoffs";
@@ -510,13 +511,14 @@ export default function App() {
           <button className={page === "agents" ? "nav-link active" : "nav-link"} onClick={() => setPage("agents")}>Test chat</button>
           <button className={page === "knowledge" ? "nav-link active" : "nav-link"} onClick={() => setPage("knowledge")}>Knowledge</button>
           <button className={page === "hub" ? "nav-link active" : "nav-link"} onClick={() => setPage("hub")}>API Hub</button>
+          <button className={page === "website" ? "nav-link active" : "nav-link"} onClick={() => setPage("website")}>Website Chat</button>
           <button className={page === "whatsapp" ? "nav-link active" : "nav-link"} onClick={() => setPage("whatsapp")}>WhatsApp</button>
         </nav>
         <div className="topbar-status"><span className={`status-dot ${connected ? "online" : ""}`} />{connected ? "Drive connected" : "Drive not connected"}</div>
       </header>
 
       <main className="main-content">
-        {page === "studio" ? <AgentStudio selectedId={selectedAgentId} onSaved={saved => {
+        {page === "website" ? <WebsiteChat /> : page === "studio" ? <AgentStudio selectedId={selectedAgentId} onSaved={saved => {
           setAgents(items => items.some(a => a.id === saved.id) ?
             items.map(a => a.id === saved.id ? saved : a) : [...items, saved]);
           chooseAgent(saved.id);
