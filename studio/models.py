@@ -8,13 +8,37 @@ from sqlalchemy.orm import Mapped, mapped_column
 from data_connection.db import Base
 
 
+class WhatsAppEvent(Base):
+    __tablename__ = "whatsapp_events"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "connection_id"],
+                             ["whatsapp_connections.company_id", "whatsapp_connections.id"], ondelete="CASCADE"),
+        UniqueConstraint("connection_id", "provider_message_id"),
+        Index("ix_whatsapp_replay_cleanup", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    company_id: Mapped[UUID]
+    connection_id: Mapped[UUID]
+    provider_message_id: Mapped[str] = mapped_column(String(255))
+    sender_key: Mapped[str] = mapped_column(String(64))
+    encrypted_request: Mapped[str | None]
+    run_id: Mapped[UUID | None]
+    state: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
 class Conversation(Base):
     __tablename__ = "runtime_conversations"
-    __table_args__ = (Index("uq_conversation_owner", "company_id", "id", unique=True),)
+    __table_args__ = (
+        Index("uq_conversation_owner", "company_id", "id", unique=True),
+        Index("uq_runtime_channel_key", "company_id", "channel", "channel_key", unique=True),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     company_id: Mapped[UUID] = mapped_column(ForeignKey("companies.id"))
     channel: Mapped[str] = mapped_column(String(32))
+    channel_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class Run(Base):

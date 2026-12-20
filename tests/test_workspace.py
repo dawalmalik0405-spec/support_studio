@@ -257,13 +257,18 @@ def test_webhook_isolates_phone(client, client_factory, monkeypatch):
     other = client_factory()
     config = phone_config(create_agent(client))
     assert client.put("/whatsapp/config", json=config).status_code == 200
-    assert other.put("/whatsapp/config", json=phone_config(create_agent(other), "456")).status_code == 200
+    second = phone_config(create_agent(other), "456")
+    assert other.put("/whatsapp/config", json=second).status_code == 200
+    for row in (config, second):
+        response = client.get("/whatsapp/webhook", params={"hub.mode": "subscribe",
+            "hub.verify_token": row["verify_token"], "hub.challenge": "challenge"})
+        assert response.text == "challenge"
     dispatch = Mock()
     monkeypatch.setattr(api, "_reply_to_whatsapp_message", dispatch)
 
     def post(phones, key):
         changes = [{"value": {"metadata": {"phone_number_id": p},
-                              "messages": [{"type": "text", "from": "fixture", "text": {"body": "hello"}}]}}
+                              "messages": [{"id": "wamid.synthetic", "type": "text", "from": "fixture", "text": {"body": "hello"}}]}}
                    for p in phones]
         raw = json.dumps({"entry": [{"changes": changes}]}).encode()
         sig = hmac.new(key.encode(), raw, "sha256").hexdigest()
@@ -276,5 +281,6 @@ def test_webhook_isolates_phone(client, client_factory, monkeypatch):
     assert post(["999"], secret).status_code == 200
     dispatch.assert_not_called()
     assert post(["123"], secret).status_code == 200
+    assert post(["123"], secret).status_code == 200
     dispatch.assert_called_once()
-    assert dispatch.call_args.args[-1] == "123"
+    assert dispatch.call_args.kwargs["event_id"]

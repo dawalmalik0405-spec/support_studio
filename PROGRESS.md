@@ -2,7 +2,7 @@
 
 **Baseline recorded 19 December 2026 · branch main · application revision a5095be**
 
-**Status** — T05 private AI Supervisor verified. Local migration 0007 applied. Restart the backend and refresh the dashboard. A read-only local check found no published tool routes. Enable and assign an approved tool and publish the agent before testing.
+**Status** — WhatsApp supervisor selection verified locally. Migration 0008 applied. One eligible agent found. Restart the backend and refresh the dashboard.
 
 [Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
 
@@ -11,13 +11,21 @@
 | State | Items |
 |---|---|
 | Verified complete | T00 audit, T01 baseline, T02 API Hub, WhatsApp ownership repair, T03 tools, T04 Agent Studio and T05 supervisor. |
-| In progress | None. The approved implementation boundary ends at T05. |
+| In progress | T09 read-only routing slice verified ahead of T06. Full channel acceptance remains open. |
 | Next recommended | **T06** sensitive action approvals for one disposable sandbox operation. |
 | Pending P0 | T06–T09, T12–T15. Existing components still need their task-specific acceptance tests. |
 | Conditional P1 | T10 dependency suggestions and T11 cards/tables only after P0 is stable. |
 | Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
 
-**Planning budget** — About 20 hours remain under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 12.75 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+**Planning budget** — About 16 hours remain (estimate including the interruption) under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 12.75 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+
+## T09 WhatsApp supervisor selection | 20 December 2026
+
+- The user approved this read-only slice ahead of T06. Around 15 minutes of active work estimated across interrupted sessions. Keep the four-hour buffer and reassess the deadline before optional work.
+- Changed app lifecycle, webhook and configuration handlers, channel adapter, runtime coordinator, ORM, migration 0008, dashboard JSX and CSS, baseline, workspace and channel tests, operator guide and architecture. Existing connections default to single-agent mode.
+- Fixed initial discovery, legacy fixture inserts and startup recovery. The restart test now enters the application lifespan so the planner has its worker context. SQLite suite passed 82 with three opt-in Chrome and Qwen cases skipped. All 22 targeted PostgreSQL cases passed across runs including the corrected restart case. Lint and production build passed. Signed fixtures exercised two temporary HTTPS services with a scripted planner and mock sends. No live provider call or application restart.
+- Verified the encrypted archive and restored it on a password-protected loopback cluster after correcting subprocess output handling. Rehearsed and applied 0008, compared existing rows across 16 tables, then independently confirmed the version and one eligible agent. No configuration switched.
+- T09 remains partial. Interrupted processing and ambiguous sends require review. T06, full channel acceptance and authorized live M03 remain open.
 
 ## T05 private AI Supervisor · 20 December 2026
 
@@ -122,7 +130,7 @@ No live Google or Meta API exchange, provider mutation, paid provisioning, exter
 | Invalid updates | Explicit null name produced 500. The UI lacks an editor and an enforced publish lifecycle. | T04 |
 | Offline retrieval and stale content | Unavailable files stayed searchable. Empty replacements reported success while old text remained. Repetition produced duplicate chunk IDs. A parent and nested root recorded only one membership. | T07 |
 | Knowledge isolation | Shared vector collection, global CLI, process-local caches and incomplete source connection binding. Blank-image OCR returned no text. | T07 |
-| WhatsApp routing | Exclusive phone ownership enforced and mixed batches rejected. Multi-workspace challenge selection, processing each change independently and durable replay protection remain open. | T09 |
+| WhatsApp routing | Exclusive phone ownership enforced and mixed batches rejected. Independent challenges and durable replay claims verified. Mixed phone batches are rejected. | T09 |
 | Transport and logging | T03 bounds tool GETs. Existing provider routes still need logging review and deployment egress restrictions remain open. | T06, T12, T13 |
 | Deployment | No container or CI configuration. Docker and Podman were not available on PATH. Fixed-port Windows model binaries require a hosting decision. | T01, T13 |
 

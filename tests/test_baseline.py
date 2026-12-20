@@ -8,7 +8,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy.orm import Session
 
-from data_connection.db_models import Agent, Base, Company, WhatsAppConnection
+from data_connection.db_models import Agent, Base, Company
 
 
 def test_import_is_ddl_free():
@@ -31,7 +31,7 @@ def test_fresh_install_and_rerun(empty_engine, upgrade):
     upgrade()
     upgrade()
     with empty_engine.connect() as conn:
-        assert conn.scalar(sa.text("SELECT version_num FROM alembic_version")) == "0007_runtime"
+        assert conn.scalar(sa.text("SELECT version_num FROM alembic_version")) == "0008_whatsapp_supervisor"
         assert set(sa.inspect(conn).get_table_names()) == set(Base.metadata.tables) | {"alembic_version"}
         assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
 
@@ -82,13 +82,13 @@ def test_legacy_conflicts_refuse_adoption_without_changing_data(empty_engine, up
         b = Agent(company=Company(company="Other"), name="Other")
         db.add(b)
         db.flush()
+        legacy = import_module("migrations.versions.0001_baseline").baseline().tables["whatsapp_connections"]
         for agent in (a, b):
-            db.add(WhatsAppConnection(
-                company_id=agent.company_id, agent_id=agent.id if conflict == "duplicate" else a.id,
+            db.execute(legacy.insert().values(
+                id=uuid4(), company_id=agent.company_id, agent_id=agent.id if conflict == "duplicate" else a.id,
                 phone_number_id="same" if conflict == "duplicate" else str(uuid4()),
                 encrypted_access_token="fixture", encrypted_app_secret="fixture",
-                encrypted_verify_token="fixture",
-            ))
+                encrypted_verify_token="fixture", created_at=sa.func.now(), updated_at=sa.func.now()))
         db.commit()
     with pytest.warns(UserWarning, match=conflict), pytest.raises(RuntimeError, match="conflicts"):
         upgrade(adopt=True)

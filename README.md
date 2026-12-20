@@ -194,7 +194,7 @@ Previously configured WhatsApp agents keep their direct knowledge replies until 
 
 ### AI Supervisor in Test chat
 
-Use migration `0007_runtime` after backup and rehearsal. HTTPX 0.28.1 is now a runtime dependency. Restart the backend and refresh the browser. The private dashboard uses the local llama.cpp service. Never expose management routes publicly.
+Use migration `0008_whatsapp_supervisor` after backup and rehearsal. HTTPX 0.28.1 is now a runtime dependency. Restart the backend and refresh the browser. The private dashboard uses the local llama.cpp service. Never expose management routes publicly.
 
 1. Enable a trusted read in API Hub, assign its current revision to a specialist in Agent Studio and publish. Updating or re-enabling a tool requires reviewing its assignment and publishing again.
 2. Open **Test chat → AI Supervisor**. Ask a specific question such as “Search the web for spring flowers” with a published search tool. Relevant inputs can reach the real connected API and incur credits. Keep secrets out of chat. An individual agent's chat still tests knowledge privately.
@@ -259,6 +259,10 @@ In the Meta app's WhatsApp webhook configuration, enter:
 Use the public tunnel hostname only for the webhook. Google OAuth should continue using its localhost callback.
 
 ### Save the connection in Support Studio
+
+Existing connections keep single-agent routing after migration 0008. To use multiple specialists, enable their read tools in API Hub, assign them in Agent Studio and publish each agent. Test the tools privately first. Under **WhatsApp > Routing**, choose **AI Supervisor with selected agents**, switch on the agents and save. Leave saved secrets blank to retain them. Reload to verify the selection. Only grant tools whose results are safe for any sender. The supervisor uses read tools and configured handoffs. Choose one agent for document Q&A.
+
+For a new single-agent connection follow these steps.
 
 1. In the app, create/select the agent that should answer WhatsApp messages.
 2. Open **WhatsApp setup** and enter the selected agent, Phone Number ID, temporary access token, Meta App Secret, and webhook verify token.

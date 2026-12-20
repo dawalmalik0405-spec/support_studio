@@ -40,6 +40,9 @@ export default function App() {
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState("");
   const [whatsappAgentId, setWhatsappAgentId] = useState("");
+  const [whatsappRoutingMode, setWhatsappRoutingMode] = useState("single");
+  const [whatsappAllowedAgents, setWhatsappAllowedAgents] = useState([]);
+  const [whatsappPublishedAgents, setWhatsappPublishedAgents] = useState([]);
   const [whatsappPhoneNumberId, setWhatsappPhoneNumberId] = useState("");
   const [whatsappAccessToken, setWhatsappAccessToken] = useState("");
   const [whatsappAppSecret, setWhatsappAppSecret] = useState("");
@@ -55,6 +58,8 @@ export default function App() {
     () => agents.find((agent) => agent.id === selectedAgentId),
     [agents, selectedAgentId],
   );
+  const whatsappAssigned = whatsappConfigured && (whatsappRoutingMode === "supervisor"
+    ? whatsappAllowedAgents.includes(selectedAgentId) : whatsappAgentId === selectedAgentId);
   const chatAgent = automatic ? { id: "supervisor", name: "AI Supervisor", description: "Published read tools only" } : selectedAgent;
   const chatKey = chatAgent?.id;
   const chatMessages = useMemo(
@@ -152,6 +157,9 @@ export default function App() {
         setWhatsappConfigured(data.configured === true);
         setWhatsappAgentId(data.agent_id || selectedAgentId || agents[0]?.id || "");
         setWhatsappPhoneNumberId(data.phone_number_id || "");
+        setWhatsappRoutingMode(data.routing_mode || "single");
+        setWhatsappAllowedAgents((data.allowed_agents || []).filter(id => data.agents?.some(a => a.id === id)));
+        setWhatsappPublishedAgents(data.agents || []);
       } catch (error) {
         if (!cancelled) setWhatsappError(error.message || "Could not load WhatsApp settings.");
       }
@@ -459,6 +467,8 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           agent_id: whatsappAgentId,
+          routing_mode: whatsappRoutingMode,
+          allowed_agents: whatsappAllowedAgents,
           phone_number_id: whatsappPhoneNumberId,
           access_token: whatsappAccessToken,
           app_secret: whatsappAppSecret,
@@ -470,6 +480,9 @@ export default function App() {
       setWhatsappConfigured(true);
       setWhatsappAgentId(data.agent_id);
       setWhatsappPhoneNumberId(data.phone_number_id);
+      setWhatsappRoutingMode(data.routing_mode || whatsappRoutingMode);
+      setWhatsappAllowedAgents((data.allowed_agents || []).filter(id => data.agents?.some(a => a.id === id)));
+      setWhatsappPublishedAgents(data.agents || whatsappPublishedAgents);
       setWhatsappAccessToken("");
       setWhatsappAppSecret("");
       setWhatsappVerifyToken("");
@@ -526,7 +539,7 @@ export default function App() {
               <article className="dashboard-stat"><span className="dashboard-stat-icon green">✦</span><div><small>Support agents</small><strong>{agents.length}</strong><span>In your workspace</span></div></article>
               <article className="dashboard-stat"><span className="dashboard-stat-icon blue">▤</span><div><small>Indexed documents</small><strong>{Object.values(dashboardSourceCounts).reduce((sum, count) => sum + count, 0)}</strong><span>Across all agents</span></div></article>
               <article className="dashboard-stat"><span className="dashboard-stat-icon gold">G</span><div><small>Google Drive</small><strong>{connected ? "Connected" : "Not connected"}</strong><span>{connected ? "Knowledge source ready" : "Connect to add documents"}</span></div><i className={`dashboard-status-dot ${connected ? "ok" : "pending"}`} /></article>
-              <article className="dashboard-stat"><span className="dashboard-stat-icon whatsapp">◉</span><div><small>WhatsApp</small><strong>{whatsappConfigured ? "Configured" : "Not connected"}</strong><span>{whatsappConfigured ? `Agent: ${agents.find((agent) => agent.id === whatsappAgentId)?.name || "Selected"}` : "Connect your test number"}</span></div><i className={`dashboard-status-dot ${whatsappConfigured ? "ok" : "pending"}`} /></article>
+              <article className="dashboard-stat"><span className="dashboard-stat-icon whatsapp">◉</span><div><small>WhatsApp</small><strong>{whatsappConfigured ? "Configured" : "Not connected"}</strong><span>{whatsappConfigured ? whatsappRoutingMode === "supervisor" ? "AI Supervisor" : `Agent: ${agents.find((agent) => agent.id === whatsappAgentId)?.name || "Selected"}` : "Connect your test number"}</span></div><i className={`dashboard-status-dot ${whatsappConfigured ? "ok" : "pending"}`} /></article>
             </section>
 
             <section className="dashboard-content-grid">
@@ -550,7 +563,7 @@ export default function App() {
                   <div className="dashboard-agent-spotlight">
                     <div className="dashboard-spotlight-heading"><span>SELECTED AGENT</span><span className="dashboard-spotlight-tone">{selectedAgent.tone || "helpful"} tone</span></div>
                     <div className="dashboard-spotlight-main"><AgentAvatar name={selectedAgent.name} /><div><strong>{selectedAgent.name}</strong><p>{selectedAgent.description || "Ready to answer questions using its instructions and indexed knowledge."}</p></div></div>
-                    <div className="dashboard-spotlight-footer"><span>{dashboardSourceCounts[selectedAgent.id] ?? 0} indexed documents</span><span className={whatsappAgentId === selectedAgent.id && whatsappConfigured ? "assigned" : "unassigned"}>{whatsappAgentId === selectedAgent.id && whatsappConfigured ? "WhatsApp assigned" : "WhatsApp not assigned"}</span><button className="text-button" onClick={() => setPage("agents")}>Open chat →</button></div>
+                    <div className="dashboard-spotlight-footer"><span>{dashboardSourceCounts[selectedAgent.id] ?? 0} indexed documents</span><span className={whatsappAssigned ? "assigned" : "unassigned"}>{whatsappAssigned ? "WhatsApp assigned" : "WhatsApp not assigned"}</span><button className="text-button" onClick={() => setPage("agents")}>Open chat →</button></div>
                   </div>
                 )}
               </section>
@@ -729,20 +742,36 @@ export default function App() {
         ) : (
           <>
             <section className="page-heading">
-              <div><div className="eyebrow">CHANNEL SETUP</div><h1>WhatsApp connection</h1><p>Choose which support agent answers messages sent to your WhatsApp test number.</p></div>
+              <div><div className="eyebrow">CHANNEL SETUP</div><h1>WhatsApp connection</h1><p>Choose one agent or let the AI Supervisor route each lookup.</p></div>
               <span className={`connection-pill ${whatsappConfigured ? "connected" : "disconnected"}`}><i />{whatsappConfigured ? "Configured" : "Not configured"}</span>
             </section>
             <div className="whatsapp-layout">
               <section className="setup-card whatsapp-card">
                 <div className="card-title"><div><div className="eyebrow">WHATSAPP CLOUD API</div><h2>Connect your test number</h2><p className="card-description">Credentials are encrypted before being saved. They are never shown again after saving.</p></div><span className="whatsapp-icon">◉</span></div>
                 <form className="agent-form" onSubmit={saveWhatsappSettings}>
-                  <label>Agent<select required value={whatsappAgentId} onChange={(event) => setWhatsappAgentId(event.target.value)}><option value="" disabled>Select an agent</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label>
-                  <p>Publish new or edited agents in Agent Studio to start WhatsApp replies. Pausing stops new replies.</p>
+                  <label>Routing<select value={whatsappRoutingMode} onChange={(event) => setWhatsappRoutingMode(event.target.value)}><option value="single">One selected agent</option><option value="supervisor">AI Supervisor with selected agents</option></select></label>
+                  {whatsappRoutingMode === "single" ? <label>Agent<select required value={whatsappAgentId} onChange={(event) => setWhatsappAgentId(event.target.value)}><option value="" disabled>Select an agent</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label> : (
+                    <fieldset className="whatsapp-grants">
+                      <legend>Agents available on WhatsApp</legend>
+                      <p>Anyone messaging this number can use the selected agents' enabled read tools. Only select tools with public data.</p>
+                      {whatsappPublishedAgents.length ? whatsappPublishedAgents.map(agent => (
+                        <label key={agent.id}>
+                          {agent.name} ({agent.tool_count} {agent.tool_count === 1 ? "tool" : "tools"})
+                          <input type="checkbox" role="switch" checked={whatsappAllowedAgents.includes(agent.id)}
+                            onChange={event => {
+                              const enabled = event.target.checked;
+                              setWhatsappAllowedAgents(current => enabled ? [...current, agent.id] : current.filter(id => id !== agent.id));
+                            }} />
+                        </label>
+                      )) : <p>Publish an agent with enabled read tools in Agent Studio first.</p>}
+                    </fieldset>
+                  )}
+                  <p>Publish new or edited agents in Agent Studio. Pausing an agent stops new requests.</p>
                   <label>Phone Number ID<input required value={whatsappPhoneNumberId} onChange={(event) => setWhatsappPhoneNumberId(event.target.value)} placeholder="From Meta → WhatsApp → API Setup" /></label>
                   <label>Access token<input type="password" autoComplete="new-password" value={whatsappAccessToken} onChange={(event) => setWhatsappAccessToken(event.target.value)} placeholder={whatsappConfigured ? "Saved; enter a new token only to rotate it" : "Temporary token from Meta API Setup"} /></label>
                   <label>Meta App Secret<input type="password" autoComplete="new-password" value={whatsappAppSecret} onChange={(event) => setWhatsappAppSecret(event.target.value)} placeholder={whatsappConfigured ? "Saved; enter a new secret only to rotate it" : "App settings → Basic → App Secret"} /></label>
                   <label>Webhook verify token<input type="password" autoComplete="new-password" value={whatsappVerifyToken} onChange={(event) => setWhatsappVerifyToken(event.target.value)} placeholder={whatsappConfigured ? "Saved; leave blank to keep it" : "The same private value entered in Meta"} /></label>
-                  <button className="button button-primary" type="submit" disabled={whatsappSaving || agents.length === 0}>{whatsappSaving ? "Saving…" : whatsappConfigured ? "Save WhatsApp settings" : "Connect WhatsApp"}</button>
+                  <button className="button button-primary" type="submit" disabled={whatsappSaving || agents.length === 0 || (whatsappRoutingMode === "supervisor" && !whatsappAllowedAgents.length)}>{whatsappSaving ? "Saving…" : whatsappConfigured ? "Save WhatsApp settings" : "Connect WhatsApp"}</button>
                 </form>
                 {whatsappError && <p className="whatsapp-feedback error" role="alert">{whatsappError}</p>}
                 {whatsappMessage && <p className="whatsapp-feedback success" role="status">{whatsappMessage}</p>}

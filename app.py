@@ -1,4 +1,5 @@
 import os
+import anyio
 import secrets
 import uuid
 import json
@@ -17,8 +18,8 @@ from starlette.middleware.sessions import SessionMiddleware
 from google.oauth2.credentials import Credentials
 from googleapiclient.errors import HttpError
 from google.auth.transport.requests import Request as GoogleRequest
-from pydantic import BaseModel
-from sqlalchemy import select
+from pydantic import BaseModel, Field
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from data_connection.db import SessionLocal, get_db
@@ -36,6 +37,8 @@ from studio.api_hub.routes import router as api_hub
 from studio.tools.routes import router as tools_router
 from studio.agents.routes import router as studio_router
 from studio.runtime.routes import router as runtime_router
+from studio.channels import whatsapp as whatsapp_runtime
+from studio.models import WhatsAppEvent
 from studio.agents import service as specialists
 
 from data_connection.google_drive import (
@@ -58,7 +61,9 @@ async def lifespan(app: FastAPI):
     try:
         service.start()
         app.state.rag_service = service
-        yield
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(anyio.to_thread.run_sync, _resume_whatsapp)
+            yield
     finally:
         app.state.rag_service = None
         service.stop()
@@ -338,8 +343,10 @@ class AgentChatRequest(BaseModel):
 
 
 class WhatsAppConfigRequest(BaseModel):
-    agent_id: str
+    agent_id: str = ""
     phone_number_id: str
+    routing_mode: str = "single"
+    allowed_agents: list[str] = Field(default_factory=list, max_length=64)
     access_token: str = ""
     app_secret: str = ""
     verify_token: str = ""
@@ -842,7 +849,8 @@ def get_whatsapp_config(request: Request, db: Session = Depends(get_db)):
     )
 
     if config is None:
-        return {"configured": False, "agent_id": "", "phone_number_id": ""}
+        return {"configured": False, "agent_id": "", "phone_number_id": "",
+                **whatsapp_runtime.settings(db, workspace.id)}
 
     return {
         "configured": True,
@@ -851,6 +859,7 @@ def get_whatsapp_config(request: Request, db: Session = Depends(get_db)):
         "access_token_saved": bool(config.encrypted_access_token),
         "app_secret_saved": bool(config.encrypted_app_secret),
         "verify_token_saved": bool(config.encrypted_verify_token),
+        **whatsapp_runtime.settings(db, workspace.id, config),
     }
 
 
@@ -862,7 +871,10 @@ def save_whatsapp_config(
 ):
     workspace = workspace_for_request(request, db)
     try:
-        agent_uuid = uuid.UUID(body.agent_id)
+        # The legacy non-null FK anchors the connection, never a fallback route.
+        if body.routing_mode == "supervisor" and not body.allowed_agents:
+            raise HTTPException(422, "Select a published agent with enabled tools.")
+        agent_uuid = uuid.UUID(body.allowed_agents[0] if body.routing_mode == "supervisor" else body.agent_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Select a valid agent.") from exc
 
@@ -921,16 +933,23 @@ def save_whatsapp_config(
             config.encrypted_verify_token = encrypt_secret(body.verify_token.strip())
 
     try:
+        whatsapp_runtime.save(db, workspace.id, config, body.routing_mode, body.allowed_agents)
+    except HTTPException:
+        db.rollback()
+        raise
+
+    try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "WhatsApp settings conflict. Reload and check the Phone Number ID.") from None
-    return {"configured": True, "agent_id": str(agent.id), "phone_number_id": phone_number_id}
+    return {"configured": True, "agent_id": str(agent.id), "phone_number_id": phone_number_id,
+            **whatsapp_runtime.settings(db, workspace.id, config)}
 
 
 def _send_whatsapp_text(
     recipient: str, message: str, access_token: str, phone_number_id: str
-) -> None:
+) -> bool:
     """Send a plain text reply using the saved WhatsApp Cloud API credentials."""
     api_version = os.getenv("WHATSAPP_GRAPH_API_VERSION", "v25.0")
     try:
@@ -944,100 +963,126 @@ def _send_whatsapp_text(
                 "type": "text",
                 "text": {"preview_url": False, "body": message[:4096]},
             },
-            timeout=20,
+            timeout=20, allow_redirects=False,
         )
-        response.raise_for_status()
-    except requests.RequestException as exc:
-        # Avoid logging request headers or credentials.
-        logger.exception("WhatsApp Cloud API failed to send a reply: %s", exc)
+        return 200 <= response.status_code < 300
+    except requests.RequestException:
+        logger.warning("WhatsApp send outcome unknown.")
+        return False
 
 
-def _reply_to_whatsapp_message(connection_id: str, sender: str, message: str, expected_phone: str | None = None) -> None:
-    """Run the same per-agent RAG path used by the platform's test chat."""
-    db = SessionLocal()
+def _resume_whatsapp():
     try:
+        _drain_whatsapp()
+    except SQLAlchemyError:
+        logger.error("WhatsApp queue unavailable during startup.")
+
+
+def _drain_whatsapp():
+    # Only unclaimed jobs are safe to resume. Never replay an uncertain send.
+    with SessionLocal() as db:
+        pending = db.execute(select(WhatsAppEvent.connection_id, WhatsAppEvent.id)
+                             .where(WhatsAppEvent.state == "queued").order_by(WhatsAppEvent.created_at)).all()
+    for connection_id, event_id in pending:
+        _reply_to_whatsapp_message(str(connection_id), event_id=event_id)
+
+
+def _reply_to_whatsapp_message(connection_id: str, sender="", message="", *, event_id=None):
+    with SessionLocal() as db:
+        config = db.get(WhatsAppConnection, uuid.UUID(connection_id))
+        if not config:
+            return
+        event = None
+        if event_id:
+            claim = update(WhatsAppEvent).where(
+                WhatsAppEvent.company_id == config.company_id, WhatsAppEvent.connection_id == config.id,
+                WhatsAppEvent.id == event_id, WhatsAppEvent.state == "queued")
+            if not db.execute(claim.values(state="processing")).rowcount:
+                return
+            db.commit()
+            event = db.get(WhatsAppEvent, event_id)
         try:
-            connection_uuid = uuid.UUID(connection_id)
-        except ValueError:
-            logger.error("WhatsApp reply skipped: saved connection ID is invalid.")
-            return
-
-        config = db.get(WhatsAppConnection, connection_uuid)
-        if config is None or (expected_phone is not None and config.phone_number_id != expected_phone):
-            logger.error("WhatsApp reply skipped: saved connection was not found.")
-            return
-        agent = db.scalar(select(Agent).where(
-            Agent.id == config.agent_id, Agent.company_id == config.company_id,
-        ))
-        if agent is None:
-            logger.error("WhatsApp reply skipped: selected agent was not found.")
-            return
-
-        rag_service = getattr(app.state, "rag_service", None)
-        if rag_service is None:
-            logger.error("WhatsApp reply skipped: RAG service is not ready.")
-            return
-
-        head = specialists.latest(db, agent)
-        if head and (agent.status != "published" or head.snapshot["status"] != "published"):
-            return
-        result = rag_service.ask_agent(
-            agent_id=str(agent.id),
-            document_ids=specialists.knowledge_scope(db, agent, head),
-            question=message,
-            k=4,
-            agent_instructions=agent.instructions,
-            agent_tone=agent.tone,
-            max_tokens=300,
-        )
-        answer = "".join(result.get("answer", [])).strip()
-        if answer:
-            _send_whatsapp_text(
-                sender,
-                answer,
-                decrypt_secret(config.encrypted_access_token),
-                config.phone_number_id,
-            )
-    except Exception:
-        logger.exception("Could not process an incoming WhatsApp message.")
-    finally:
-        db.close()
+            version = config.updated_at
+            if event:
+                sender, message, stamp = json.loads(decrypt_secret(event.encrypted_request))
+                event.encrypted_request = None
+                if stamp != version.isoformat():
+                    return
+            service = getattr(app.state, "rag_service", None)
+            if service is None:
+                return
+            if config.routing_mode == "supervisor" and event:
+                result = whatsapp_runtime.run_supervisor(db, service, config, message, event.sender_key)
+                event.encrypted_request = None
+                event.run_id = result["run_id"]
+                answer = result["answer"]
+            elif config.routing_mode == "single":
+                agent = db.scalar(select(Agent).where(
+                    Agent.id == config.agent_id, Agent.company_id == config.company_id))
+                if not agent:
+                    return
+                head = specialists.latest(db, agent)
+                if head and (agent.status != "published" or head.snapshot["status"] != "published"):
+                    return
+                result = service.ask_agent(
+                    agent_id=str(agent.id), document_ids=specialists.knowledge_scope(db, agent, head),
+                    question=message, k=4, agent_instructions=agent.instructions,
+                    agent_tone=agent.tone, max_tokens=300)
+                answer = "".join(result.get("answer", [])).strip()
+            else:
+                return
+            db.refresh(config)
+            if not answer or config.updated_at != version:
+                return
+            if event:
+                event.state = "send_unknown"
+                db.commit()
+            accepted = _send_whatsapp_text(sender, answer, decrypt_secret(config.encrypted_access_token),
+                                           config.phone_number_id)
+            if event and accepted:
+                event.state = "accepted"
+                db.commit()
+        except Exception:
+            db.rollback()
+            logger.error("Could not process a WhatsApp message.")
+        finally:
+            if event and event.state == "processing":
+                event.state = "skipped"
+                event.encrypted_request = None
+                db.commit()
 
 
 @app.get("/whatsapp/webhook")
 def verify_whatsapp_webhook(request: Request):
-    """Meta webhook subscription handshake."""
-    db = SessionLocal()
-    try:
-        config = db.scalar(
-            select(WhatsAppConnection).order_by(WhatsAppConnection.updated_at.desc())
-        )
-        verify_token = (
-            decrypt_secret(config.encrypted_verify_token)
-            if config
-            else os.getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN")
-        )
-    finally:
-        db.close()
-    if not verify_token:
-        raise HTTPException(status_code=503, detail="WhatsApp webhook is not configured.")
-
     params = request.query_params
-    if (
-        params.get("hub.mode") == "subscribe"
-        and hmac.compare_digest(params.get("hub.verify_token", ""), verify_token)
-    ):
+    candidate = params.get("hub.verify_token", "").encode()
+    with SessionLocal() as db:
+        tokens = db.scalars(select(WhatsAppConnection.encrypted_verify_token)).all()
+        matches = [hmac.compare_digest(candidate, decrypt_secret(token).encode()) for token in tokens]
+    if not tokens:
+        fallback = os.getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN")
+        if not fallback:
+            raise HTTPException(503, "WhatsApp webhook is not configured.")
+        matches = [hmac.compare_digest(candidate, fallback.encode())]
+    if params.get("hub.mode") == "subscribe" and candidate and any(matches):
         return PlainTextResponse(params.get("hub.challenge", ""))
-    raise HTTPException(status_code=403, detail="Webhook verification failed.")
+    raise HTTPException(403, "Webhook verification failed.")
 
 
 @app.post("/whatsapp/webhook")
 async def receive_whatsapp_webhook(request: Request, background_tasks: BackgroundTasks):
     """Validate Meta's signature and enqueue incoming text messages for its selected agent."""
-    body = await request.body()
+    chunks = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > 1_048_576:
+            raise HTTPException(413, "Webhook payload is too large.")
+        chunks.append(chunk)
+    body = b"".join(chunks)
     try:
         payload = json.loads(body)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise HTTPException(status_code=400, detail="Invalid webhook JSON.") from exc
 
     try:
@@ -1078,22 +1123,38 @@ async def receive_whatsapp_webhook(request: Request, background_tasks: Backgroun
         ).hexdigest()
         if not hmac.compare_digest(signature, expected):
             raise HTTPException(status_code=401, detail="Invalid webhook signature.")
-        connection_id = str(config.id)
+        for value in values:
+            messages = value.get("messages", [])
+            if not isinstance(messages, list) or len(messages) > 100:
+                raise HTTPException(400, "Invalid WhatsApp messages.")
+            for item in messages:
+                if not isinstance(item, dict) or item.get("type") != "text":
+                    continue
+                sender, provider_id = item.get("from"), item.get("id")
+                content = item.get("text")
+                text = content.get("body") if isinstance(content, dict) else None
+                if not all(isinstance(v, str) and v.strip() and len(v) <= limit and "\x00" not in v
+                           for v, limit in ((sender, 128), (provider_id, 255), (text, 4096))):
+                    continue
+                if config.routing_mode == "supervisor" and len(text) > 1600:
+                    continue
+                event = WhatsAppEvent(company_id=config.company_id, connection_id=config.id,
+                    provider_message_id=provider_id, state="queued",
+                    sender_key=whatsapp_runtime.sender_key(config, sender, app_secret),
+                    encrypted_request=encrypt_secret(json.dumps([sender, text.strip(), config.updated_at.isoformat()])))
+                try:
+                    with db.begin_nested():
+                        db.add(event)
+                        db.flush()
+                except IntegrityError:
+                    if not db.scalar(select(WhatsAppEvent.id).where(
+                            WhatsAppEvent.company_id == config.company_id,
+                            WhatsAppEvent.connection_id == config.id,
+                            WhatsAppEvent.provider_message_id == provider_id)):
+                        raise
+                    continue
+                background_tasks.add_task(_reply_to_whatsapp_message, str(config.id), event_id=event.id)
+        db.commit()
     finally:
         db.close()
-
-    # Acknowledge Meta quickly; message generation and delivery happen afterwards.
-    for entry in payload.get("entry", []):
-        for change in entry.get("changes", []):
-            value = change.get("value", {})
-            for message in value.get("messages", []):
-                if message.get("type") != "text":
-                    continue
-                sender = message.get("from")
-                text = (message.get("text") or {}).get("body", "").strip()
-                if sender and text:
-                    background_tasks.add_task(
-                        _reply_to_whatsapp_message, connection_id, sender, text, phone_number_id
-                    )
-
     return {"status": "ok"}

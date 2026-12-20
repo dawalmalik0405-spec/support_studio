@@ -9,6 +9,7 @@ from fastapi import HTTPException
 import httpx
 from sqlalchemy import select, text
 
+from data_connection.db_models import WhatsAppConnection
 from data_connection.secret_encryption import decrypt_secret, encrypt_secret
 from studio.models import Conversation, Run
 from studio.tools.routes import execute_read
@@ -25,14 +26,21 @@ class Stop(Exception):
         self.message = message
 
 
-def conversation(db, company, conversation_id):
+def conversation(db, company, conversation_id, channel=CHANNEL, sender_key=None):
+    if channel == "whatsapp":
+        # Serialize first contact so concurrent deliveries reuse one conversation.
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": int(sender_key[:15], 16)})
+        conversation_id = db.scalar(select(Conversation.id).where(
+            Conversation.company_id == company, Conversation.channel == channel,
+            Conversation.channel_key == sender_key))
     if conversation_id is None:
-        row = Conversation(company_id=company, channel=CHANNEL)
+        row = Conversation(company_id=company, channel=channel, channel_key=sender_key)
         db.add(row)
         db.flush()
         return row.id, ""
     row = db.scalar(select(Conversation).where(Conversation.company_id == company,
-                    Conversation.id == conversation_id, Conversation.channel == CHANNEL))
+                    Conversation.id == conversation_id, Conversation.channel == channel))
     if not row:
         raise HTTPException(404, "Conversation unavailable.")
     previous = db.scalar(select(Run).where(Run.company_id == company,
@@ -122,8 +130,13 @@ def dispatch(db, company, route, values, prior, step):
     return response["result"]
 
 
-def coordinate(db, company, manager, question, steps, deadline):
+def coordinate(db, company, manager, question, steps, deadline, *, allowed_agents=None, binding=None):
     routes, _ = catalog(db, company)
+    if allowed_agents is not None:
+        routes = [r for r in routes if r.first.agent["id"] in allowed_agents and
+                  (not r.second or r.second.agent["id"] in allowed_agents)]
+        if not routes:
+            raise Stop("unavailable", "No enabled tools are available to this channel.")
     db.rollback()
     if not routes:
         raise Stop("unavailable", "Publish an agent with an enabled read tool in Agent Studio first.")
@@ -151,6 +164,11 @@ def coordinate(db, company, manager, question, steps, deadline):
                     tool_id=str(capability.tool_id), tool_revision=capability.version, status="denied")
         steps.append(step)
         try:
+            if binding and not db.scalar(select(WhatsAppConnection.id).where(
+                    WhatsAppConnection.company_id == company, WhatsAppConnection.id == binding[0],
+                    WhatsAppConnection.updated_at == binding[1],
+                    WhatsAppConnection.routing_mode == "supervisor").with_for_update()):
+                raise Stop("denied", "WhatsApp permissions changed.")
             result = dispatch(db, company, route, values, result, step)
         except HTTPException as exc:
             if exc.status_code == 422:
@@ -168,11 +186,13 @@ def coordinate(db, company, manager, question, steps, deadline):
     return reply(manager, question, route.second or route.first, result, deadline)
 
 
-def run(db, company, manager, request):
+def run(db, company, manager, request, *, allowed_agents=None, channel="private-dashboard", sender_key=None, binding=None):
     start = monotonic()
     if SENSITIVE.search(request.message):
         raise HTTPException(422, "Remove credentials from your question.")
-    conversation_id, context = conversation(db, company, request.conversation_id)
+    if channel != CHANNEL and (channel != "whatsapp" or not sender_key or not binding or not allowed_agents):
+        raise HTTPException(403, "Channel unavailable.")
+    conversation_id, context = conversation(db, company, request.conversation_id, channel, sender_key)
     question = (context + "\n" + request.message).strip()
     run_id = uuid4()
     db.add(Run(id=run_id, company_id=company, conversation_id=conversation_id,
@@ -180,7 +200,7 @@ def run(db, company, manager, request):
     db.commit()
     steps = []
     try:
-        answer = coordinate(db, company, manager, question, steps, start + 100)
+        answer = coordinate(db, company, manager, question, steps, start + 100, allowed_agents=allowed_agents, binding=binding)
         status = "success"
     except Stop as exc:
         status, answer = exc.status, exc.message

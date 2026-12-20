@@ -261,3 +261,9 @@ flowchart TB
 Separate liveness from database, schema, tokenizer, model and worker readiness. Unavailable knowledge must not masquerade as an empty answer. Expose sanitized error categories for validation, policy, provider, timeout, unavailable dependency and uncertain completion. Correlate run and step events with timestamps, status and duration. Redact content by default. Derive usage counts from persisted events. Check queue age, failures and readiness before a demo.
 
 **Trade-offs.** The monolith favors delivery speed. PostgreSQL-backed jobs avoid new infrastructure. An isolated dashboard preserves a usable demo while login is deferred, but cannot provide accountable production administration. Local inference preserves the existing path at the cost of runtime packaging. A Nemotron adapter remains optional until provider access, data handling and compatibility are verified. Preserve a working read-only flow before investing in automation.
+
+### WhatsApp supervisor routing in 0008
+
+One workspace connection selects single-agent RAG or a set of published specialists. In supervisor mode the required legacy agent FK points to one selected specialist for compatibility. It grants no fallback access. Both ends of a handoff must be selected. The coordinator checks binding freshness before each read and scopes clarification history by workspace, channel and a keyed digest of connection, phone and sender.
+
+A signed text creates an encrypted queued request with a unique connection and provider message ID. Background dispatch and startup recovery compete for an atomic claim. Only queued requests resume. A crash during processing requires inspection. Before sending, the worker records an uncertain outcome and clears the queued payload. A successful HTTP response indicates acceptance only. Unknown sends are never automatically retried.

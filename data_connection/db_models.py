@@ -271,6 +271,7 @@ class WhatsAppConnection(Base):
     __table_args__ = (
         UniqueConstraint("company_id", name="uq_whatsapp_connection_company"),
         Index("uq_whatsapp_phone", "phone_number_id", unique=True),
+        Index("uq_whatsapp_owner", "company_id", "id", unique=True),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -288,6 +289,8 @@ class WhatsAppConnection(Base):
     encrypted_access_token: Mapped[str] = mapped_column(Text, nullable=False)
     encrypted_app_secret: Mapped[str] = mapped_column(Text, nullable=False)
     encrypted_verify_token: Mapped[str] = mapped_column(Text, nullable=False)
+    routing_mode: Mapped[str] = mapped_column(String(32), default="single", server_default="single", nullable=False)
+    allowed_agents: Mapped[list] = mapped_column(JSON, default=list, server_default="[]", nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )

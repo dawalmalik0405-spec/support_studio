@@ -113,3 +113,7 @@ Run the following **for each application** with separate workspaces and actual A
 7. Save sanitized results and scope limitations. Repeat the second application without changing platform source. Check that the first application's credentials, results, approvals and conversation history remain inaccessible.
 
 **Release rule.** Require the scheduled P0 cases, including S03 and both E01 and E02, to pass. Conditional parts apply only when their feature ships. A simulated provider cannot satisfy M03 or D02. Record a partial demo explicitly if an external gate is blocked. Rerun affected cases after any late fix or optional change.
+
+### WhatsApp supervisor regression
+
+Run `python -m pytest -q tests/test_whatsapp_routing.py tests/test_workspace.py tests/test_baseline.py --postgres` with the disposable cluster setup. Check both challenges, signed delivery, two local HTTPS reads, removal of a specialist, sender separation, concurrent duplicate delivery, recovery across two application lifecycles and uncertain sends. The planner and Meta send are simulated. M03 still needs live authorization.
