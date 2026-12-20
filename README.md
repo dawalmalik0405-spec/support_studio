@@ -1,5 +1,53 @@
 # Support Studio
 
+## Current AWS hackathon deployment
+
+The current deployment places FastAPI, PostgreSQL 18, the RAG/Chroma store, Qwen chat and embedding services, and Nginx on one EC2 instance in the Mumbai region. AWS Amplify hosts the React/Vite frontend. The EC2 address and Amplify hostname can change, so use the active values shown in AWS rather than treating example addresses as permanent.
+
+### EC2 services and paths
+
+The systemd unit files are in `deploy/systemd/`. The deployed backend is under `/opt/support-studio/app`, the dashboard under `/opt/support-studio/dashboard`, and the Python environment under `/opt/support-studio/venv`. Persistent RAG data is under `/var/lib/support-studio/rag`. PostgreSQL uses a local Unix socket and peer authentication.
+
+Check the cloud services with:
+
+```bash
+sudo systemctl is-active nginx studio-api studio-dashboard studio-chat studio-embed
+sudo pg_lsclusters
+sudo ss -lntp
+```
+
+Only Nginx should accept public HTTP and HTTPS connections. Keep PostgreSQL, FastAPI, and model service ports private. Nginx should proxy dashboard API paths to FastAPI and serve the dashboard files. Validate Nginx changes with `sudo nginx -t` before reload. Back up PostgreSQL and persistent RAG data before migration or recovery work.
+
+Backend secrets belong in the root-only `/etc/support-studio/backend.env`, never in Git or the frontend bundle. The API service runs as `support_studio`. Do not print environment files while diagnosing deployment problems.
+
+### Amplify frontend
+
+The frontend source is in `frontend/`. Amplify uses `frontend/amplify.jsonc` to install dependencies, build Vite output, and configure frontend routes. Configure the production environment variable `VITE_API_BASE_URL` to the EC2 HTTPS origin with no trailing slash. Its scope must include the frontend build. Create a new production deployment after changing environment variables or routes, then hard-refresh the site.
+
+The Amplify app hostname is the public frontend link. Nginx on EC2 serves the API and integration endpoints. A browser request to `/undefined/...` means `VITE_API_BASE_URL` was absent during the frontend build. A CORS error means the Amplify origin is missing from the FastAPI allowlist. A 404 on a JS/CSS asset means the Amplify artifact is incomplete or the wrong ZIP type was selected.
+
+This hackathon instance has no user login. Anyone who can reach the management dashboard can use its agent, workspace and integration controls. Treat it as a temporary demo and stop or restrict public access after the event. Do not store production customer secrets in this demo workspace.
+
+### Google Drive OAuth
+
+The Google OAuth web client must contain the exact redirect URI sent by the backend. The callback is configurable through backend-only `GOOGLE_REDIRECT_URI`; local development defaults to `http://localhost:8000/google/callback`. For the hosted dashboard, configure the backend with the hosted callback URL and add that exact URL under **Authorized redirect URIs** on the same Google client used by the backend. The Amplify callback route in `frontend/amplify.jsonc` forwards `/google/callback` to the EC2 callback endpoint. Redeploy Amplify after changing the route.
+
+Google Picker also needs the Amplify site origin in the browser API key’s website referrer restrictions, and the Picker API enabled. Never put the OAuth client secret, token encryption key, or backend credentials in Amplify frontend variables. A Google `redirect_uri_mismatch` means the request URI and saved client URI differ. A callback 404 means the Amplify route has not reached an active deployment.
+
+### WhatsApp and website chat
+
+The Meta webhook callback is `https://<EC2-HTTPS-host>/whatsapp/webhook`. Configure the matching verify token in Meta and subscribe to `messages`. Keep Meta secrets and access tokens on the backend. Website widgets use the deployment script and key provided in Website Chat. Confirm Nginx and API readiness before testing either channel. Local tests do not verify delivery from Meta.
+
+### SSH dashboard access
+
+To open the EC2-hosted dashboard through a local SSH tunnel, run this in PowerShell and keep that terminal open:
+
+```powershell
+ssh -N -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -L localhost:5173:127.0.0.1:5173 -L localhost:8000:127.0.0.1:8000 -i "$HOME\Downloads\support-studio-key.pem" ubuntu@YOUR_EC2_HOST
+```
+
+Then open `http://localhost:5173`. Use the Amplify hostname for the hosted frontend.
+
 For the optional public API explorer run `npm --prefix frontend run build:demo`. Zip the contents of frontend/demo/dist with index.html at the archive root for Amplify manual deployment. Keep frontend/dist private.
 
 ### View the private cloud dashboard
