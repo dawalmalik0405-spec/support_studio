@@ -19,10 +19,15 @@
 
 **Planning budget** — About 16 hours remain (estimate including the interruption) under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 12.75 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
 
+## T05 follow-up | Test chat knowledge routing
+
+- About three minutes active. Previous budget estimate remains roughly 16 hours before further elapsed gaps. Updated runtime routes and coordinator, Test chat labels, runtime tests and project guides. No migration. The private supervisor now includes published agents with indexed, assigned files. WhatsApp retains its grant filter.
+- Full backend run with local model cases enabled exited successfully. Both focused tests passed, including real local model selection of a knowledge agent over two APIs and simulated retrieval with scoped document IDs. A paused specialist was excluded. Frontend lint and build passed. Browser smoke and live Drive document answers were not verified. Read-only inspection found one published knowledge specialist and one API specialist in the connected workspace.
+
 ## T09 WhatsApp document routing follow-up
 
 - About five minutes active within T09. Roughly 16 hours remain on the previous planning estimate. Updated configuration validation, channel grants, coordinator, planner instructions, WhatsApp form, styling, regression tests and documentation. No migration or local configuration change.
-- Full SQLite run passed 83 with three optional skips. Extended routing tests passed all three on SQLite and disposable PostgreSQL. Frontend lint and build passed. The planner, document answers and Meta delivery used fixtures. Live document quality and delivery remain unverified. The private supervisor remains API-only.
+- Full SQLite run passed 83 with three optional skips. Extended routing tests passed all three on SQLite and disposable PostgreSQL. Frontend lint and build passed. The planner, document answers and Meta delivery used fixtures. Live document quality and delivery remain unverified. Private chat support followed in the T05 correction above.
 - Read-only inspection found two API agents and no published agents with active assigned documents. Document access requires a reviewed selection after publishing.
 
 ## T09 WhatsApp supervisor selection | 20 December 2026

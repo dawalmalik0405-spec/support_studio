@@ -200,3 +200,43 @@ def test_real_model_search(client, applications, service):
     result = ask(client, "Search the web for spring flowers")
     assert result["status"] == "success" and "Spring planting" in result["answer"], result["answer"]
     assert server.hits == [("/search", True)]
+
+
+@pytest.fixture
+def policy_agent(client, pair, sessions, service):
+    from data_connection.db_models import AgentDriveSource
+
+    draft = dict(name="Returns", responsibilities="Explain the store return policy from the handbook.",
+                 instructions="Use only the handbook.", revision=0)
+    key = client.post("/agent-studio", json=draft).json()["id"]
+    path = "/agent-studio/" + key
+    with sessions() as db:
+        source = AgentDriveSource(agent_id=UUID(key), name="Handbook", item_type="file",
+                                  drive_item_id="policy", mime_type="text/plain", sync_status="indexed")
+        db.add(source)
+        db.commit()
+    assert client.put(path, json=dict(draft, revision=1, source_ids=[str(source.id)])).status_code == 200
+    assert client.post(path + "/status", json=dict(revision=2, action="publish")).status_code == 200
+    service.ask_agent.return_value = dict(answer=["Within 14 days."], sources=[dict(document_id=key + ":gdrive:policy")])
+    return key
+
+
+def test_private_knowledge(client, pair, policy_agent, service, monkeypatch):
+    proposal = plan(monkeypatch, number=3)
+    result = ask(client, "What is the store return policy?")
+    assert proposal.await_args.args[3]["routes"][2]["agent"] == "Returns"
+    assert result["answer"] == "Within 14 days."
+    assert result["steps"][0]["kind"] == "knowledge"
+    assert service.ask_agent.call_args.kwargs["document_ids"] == [policy_agent + ":gdrive:policy"]
+    assert not pair[0].hits and not pair[1].hits
+    assert client.post("/agent-studio/" + policy_agent + "/status",
+                       json=dict(revision=3, action="pause")).status_code == 200
+    assert ask(client, "What is the store return policy?")["status"] == "denied"
+    assert service.ask_agent.call_count == 1
+
+
+@pytest.mark.skipif(not os.getenv("STUDIO_TEST_QWEN"), reason="Requires the local llama.cpp service")
+def test_real_model_knowledge_choice(client, pair, policy_agent):
+    result = ask(client, "According to the store handbook, what is the return policy?")
+    assert result["status"] == "success" and result["steps"][0]["agent_id"] == policy_agent
+    assert not pair[0].hits and not pair[1].hits

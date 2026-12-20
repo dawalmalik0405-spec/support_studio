@@ -60,7 +60,7 @@ export default function App() {
   );
   const whatsappAssigned = whatsappConfigured && (whatsappRoutingMode === "supervisor"
     ? whatsappAllowedAgents.includes(selectedAgentId) : whatsappAgentId === selectedAgentId);
-  const chatAgent = automatic ? { id: "supervisor", name: "AI Supervisor", description: "Published read tools only" } : selectedAgent;
+  const chatAgent = automatic ? { id: "supervisor", name: "AI Supervisor", description: "Published knowledge and read tools" } : selectedAgent;
   const chatKey = chatAgent?.id;
   const chatMessages = useMemo(
     () => messagesByAgent[chatKey] || [],
@@ -597,7 +597,7 @@ export default function App() {
               <div>
                 <div className="eyebrow">AGENT WORKSPACE</div>
                 <h1>Test your support agents</h1>
-                <p>Choose AI Supervisor for automatic tool use, or an individual agent for knowledge chat.</p>
+                <p>AI Supervisor chooses a published agent to search documents or use an API. Select an individual agent to test its knowledge directly.</p>
               </div>
               <button className="button button-secondary" onClick={() => setPage("knowledge")}>Manage knowledge <span aria-hidden="true">↗</span></button>
             </section>
@@ -608,7 +608,7 @@ export default function App() {
                 <button className={"agent-option" + (automatic ? " selected" : "")}
                   onClick={() => { setAutomatic(true); setChatError(""); }}>
                   <AgentAvatar name="AI Supervisor" small />
-                  <span className="agent-option-copy"><strong>AI Supervisor</strong><small>Automatic tool selection</small></span>
+                  <span className="agent-option-copy"><strong>AI Supervisor</strong><small>Knowledge and API tools</small></span>
                 </button>
                 <div className="sidebar-heading"><span>Your agents</span><span className="agent-count">{agents.length}</span></div>
                 {agents.length === 0 ? (
@@ -640,7 +640,7 @@ export default function App() {
                         <div><h2>{chatAgent.name}</h2><p>{chatAgent.description || "Support agent"}</p></div>
                       </div>
                       <div className="chat-header-actions">
-                        <span className="configuration-chip">{automatic ? "Up to 2 reads" : (chatAgent.tone || "helpful") + " tone"}</span>
+                        <span className="configuration-chip">{automatic ? "Documents or up to 2 API reads" : (chatAgent.tone || "helpful") + " tone"}</span>
                         <button className="icon-button" disabled={sending} onClick={clearCurrentChat} aria-label="Clear this conversation" title="Clear conversation">↻</button>
                       </div>
                     </div>
@@ -650,7 +650,7 @@ export default function App() {
                         <div className="chat-welcome">
                           <div className="welcome-icon">✦</div>
                           <h3>Test {chatAgent.name}</h3>
-                          <p>{automatic ? "Ask for a lookup. Relevant inputs may be sent to connected APIs and use credits. Leave out secrets." :
+                          <p>{automatic ? "Ask about your documents or request a live lookup. Relevant inputs may be sent to connected APIs and use credits. Leave out secrets." :
                             "Ask a question to see how this agent responds using its instructions and connected knowledge."}</p>
                           {!automatic && <div className="suggestion-list">
                             <button onClick={() => setChatInput("What can you help me with?")}>What can you help me with?</button>
@@ -663,7 +663,7 @@ export default function App() {
                           <div className="message-content">
                             <div className="message-bubble">{entry.content}</div>
                             {entry.steps?.map((step, index) => <small key={index} className="runtime-step">
-                              {agents.find(a => a.id === step.agent_id)?.name || "Specialist"} · {step.status} · {step.elapsed_ms} ms
+                              {agents.find(a => a.id === step.agent_id)?.name || "Specialist"} · {step.kind === "knowledge" ? "Knowledge" : "API"} · {step.status} · {step.elapsed_ms} ms
                             </small>)}
                             {entry.sources?.length > 0 && (
                               <div className="message-sources">

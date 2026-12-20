@@ -119,3 +119,5 @@ Run the following **for each application** with separate workspaces and actual A
 Run `python -m pytest -q tests/test_whatsapp_routing.py tests/test_workspace.py tests/test_baseline.py --postgres` with the disposable cluster setup. Check both challenges, signed delivery, two local HTTPS reads, removal of a specialist, sender separation, concurrent duplicate delivery, recovery across two application lifecycles and uncertain sends. The planner and Meta send are simulated. M03 still needs live authorization.
 
 The WhatsApp routing suite also checks Knowledge, API and Hybrid labels, selection persistence, stale document revisions, switched-off agents, scoped retrieval, foreign results and legacy API grants. Scripted routing and fixture answers do not establish live retrieval quality.
+
+Private Test chat regression in tests/test_runtime.py covers a published document specialist alongside two API specialists. Verify the chosen agent, scoped document IDs, absence of API calls and immediate exclusion after pause. The optional local model test checks the routing decision with a synthetic handbook and simulated retrieval.

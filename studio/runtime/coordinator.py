@@ -179,15 +179,13 @@ def answer_documents(db, company, binding, rag, specialist, question, steps, dea
 
 def coordinate(db, company, manager, question, steps, deadline, *, allowed_agents=None, binding=None, rag=None):
     routes, _ = catalog(db, company)
-    knowledge = []
+    knowledge = [a for a in published_agents(db, company) if a["source_ids"]] if rag is not None else []
     if allowed_agents is not None:
         def permitted(agent):
             return agent["id"] in allowed_agents and allowed_agents[agent["id"]] in (None, agent["revision"])
 
         routes = [r for r in routes if permitted(r.first.agent) and (not r.second or permitted(r.second.agent))]
-        if rag and binding:
-            knowledge = [a for a in published_agents(db, company)
-                         if a["source_ids"] and allowed_agents.get(a["id"]) == a["revision"]]
+        knowledge = [a for a in knowledge if binding and allowed_agents.get(a["id"]) == a["revision"]]
     db.rollback()
     options = [r.prompt(i) for i, r in enumerate(routes, 1)]
     for agent in knowledge:
