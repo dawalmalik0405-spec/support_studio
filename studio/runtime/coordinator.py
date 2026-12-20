@@ -205,8 +205,7 @@ def coordinate(db, company, manager, question, steps, deadline, *, allowed_agent
     if not 1 <= choice.route <= len(options):
         raise Stop("denied", "The proposed operation was not authorized.")
     if choice.route > len(routes):
-        if choice.arguments:
-            raise Stop("denied", "Document lookups do not accept parameters.")
+        # Discard model arguments. Retrieval uses the original question and server-resolved scope.
         return answer_documents(db, company, binding, rag, knowledge[choice.route - len(routes) - 1],
                                 question, steps, deadline)
     route = routes[choice.route - 1]

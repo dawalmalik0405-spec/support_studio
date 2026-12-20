@@ -221,12 +221,16 @@ def policy_agent(client, pair, sessions, service):
     return key
 
 
-def test_private_knowledge(client, pair, policy_agent, service, monkeypatch):
-    proposal = plan(monkeypatch, number=3)
+@pytest.mark.parametrize("extra", [{}, {"query": "different question", "document_ids": "foreign",
+                                        "agent_id": "other", "filename": "requirements.txt"}])
+def test_private_knowledge(client, pair, policy_agent, service, monkeypatch, extra):
+    proposal = plan(monkeypatch, number=3, **extra)
     result = ask(client, "What is the store return policy?")
     assert proposal.await_args.args[3]["routes"][2]["agent"] == "Returns"
     assert result["answer"] == "Within 14 days."
     assert result["steps"][0]["kind"] == "knowledge"
+    assert service.ask_agent.call_args.kwargs["question"] == "What is the store return policy?"
+    assert service.ask_agent.call_args.kwargs["agent_id"] == policy_agent
     assert service.ask_agent.call_args.kwargs["document_ids"] == [policy_agent + ":gdrive:policy"]
     assert not pair[0].hits and not pair[1].hits
     assert client.post("/agent-studio/" + policy_agent + "/status",

@@ -19,6 +19,11 @@
 
 **Planning budget** — About 16 hours remain (estimate including the interruption) under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 12.75 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
 
+## T05 correction | Document lookup arguments
+
+- About two minutes within T05 follow-up work. Previous planning estimate remains roughly 16 hours. The shared coordinator ignores extra planner arguments on document routes. API validation remains strict.
+- Updated tests/test_runtime.py with attempted query, filename and scope overrides. All 13 runtime and WhatsApp tests passed with local inference enabled and synthetic retrieval. No live Drive file or Meta delivery tested.
+
 ## T05 follow-up | Test chat knowledge routing
 
 - About three minutes active. Previous budget estimate remains roughly 16 hours before further elapsed gaps. Updated runtime routes and coordinator, Test chat labels, runtime tests and project guides. No migration. The private supervisor now includes published agents with indexed, assigned files. WhatsApp retains its grant filter.
