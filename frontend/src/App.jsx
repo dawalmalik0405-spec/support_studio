@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import ApiHub from "./features/ApiHub";
 import AgentStudio from "./features/AgentStudio";
+import Handoffs from "./features/Handoffs";
 
 const API = import.meta.env.VITE_API_BASE_URL;
 const API_KEY = import.meta.env.VITE_GOOGLE_API_KEY;
@@ -33,6 +34,8 @@ export default function App() {
   const [agentCreateFailed, setAgentCreateFailed] = useState(false);
   const [page, setPage] = useState("dashboard");
   const [messagesByAgent, setMessagesByAgent] = useState({});
+  const [automatic, setAutomatic] = useState(false);
+  const [conversation, setConversation] = useState(null);
   const [chatInput, setChatInput] = useState("");
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState("");
@@ -52,9 +55,11 @@ export default function App() {
     () => agents.find((agent) => agent.id === selectedAgentId),
     [agents, selectedAgentId],
   );
+  const chatAgent = automatic ? { id: "supervisor", name: "AI Supervisor", description: "Published read tools only" } : selectedAgent;
+  const chatKey = chatAgent?.id;
   const chatMessages = useMemo(
-    () => messagesByAgent[selectedAgentId] || [],
-    [messagesByAgent, selectedAgentId],
+    () => messagesByAgent[chatKey] || [],
+    [messagesByAgent, chatKey],
   );
   const indexedDocumentCount = Object.values(dashboardSourceCounts).reduce(
     (sum, count) => sum + count,
@@ -181,6 +186,7 @@ export default function App() {
   }, [chatMessages, sending]);
 
   function chooseAgent(agentId) {
+    setAutomatic(false);
     setSelectedAgentId(agentId);
     setChatError("");
     loadAgentSources(agentId);
@@ -393,27 +399,28 @@ export default function App() {
   async function sendChatMessage(event) {
     event.preventDefault();
     const question = chatInput.trim();
-    if (!question || !selectedAgentId || sending) return;
+    if (!question || !chatKey || sending) return;
 
     const userMessage = { id: crypto.randomUUID(), role: "user", content: question };
     setMessagesByAgent((current) => ({
       ...current,
-      [selectedAgentId]: [...(current[selectedAgentId] || []), userMessage],
+      [chatKey]: [...(current[chatKey] || []), userMessage],
     }));
     setChatInput("");
     setChatError("");
     setSending(true);
-    const requestAgentId = selectedAgentId;
+    const requestAgentId = chatKey;
 
     try {
-      const response = await fetch(`${API}/agents/${requestAgentId}/chat`, {
+      const response = await fetch(automatic ? API + "/runtime/chat" : `${API}/agents/${requestAgentId}/chat`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: question }),
+        body: JSON.stringify({ message: question, conversation_id: automatic ? conversation : undefined }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || `Chat request failed (${response.status}).`);
+      if (automatic) setConversation(data.conversation_id);
       setMessagesByAgent((current) => ({
         ...current,
         [requestAgentId]: [
@@ -423,6 +430,7 @@ export default function App() {
             role: "assistant",
             content: data.answer || "The agent returned an empty answer.",
             sources: data.sources || [],
+            steps: data.steps,
           },
         ],
       }));
@@ -434,7 +442,8 @@ export default function App() {
   }
 
   function clearCurrentChat() {
-    setMessagesByAgent((current) => ({ ...current, [selectedAgentId]: [] }));
+    if (automatic) setConversation(null);
+    setMessagesByAgent((current) => ({ ...current, [chatKey]: [] }));
     setChatError("");
   }
 
@@ -572,13 +581,19 @@ export default function App() {
               <div>
                 <div className="eyebrow">AGENT WORKSPACE</div>
                 <h1>Test your support agents</h1>
-                <p>Chat with an agent to check its knowledge, instructions, and tone.</p>
+                <p>Choose AI Supervisor for automatic tool use, or an individual agent for knowledge chat.</p>
               </div>
               <button className="button button-secondary" onClick={() => setPage("knowledge")}>Manage knowledge <span aria-hidden="true">↗</span></button>
             </section>
 
+            {automatic && <Handoffs />}
             <section className="agent-workspace">
               <aside className="agent-sidebar">
+                <button className={"agent-option" + (automatic ? " selected" : "")}
+                  onClick={() => { setAutomatic(true); setChatError(""); }}>
+                  <AgentAvatar name="AI Supervisor" small />
+                  <span className="agent-option-copy"><strong>AI Supervisor</strong><small>Automatic tool selection</small></span>
+                </button>
                 <div className="sidebar-heading"><span>Your agents</span><span className="agent-count">{agents.length}</span></div>
                 {agents.length === 0 ? (
                   <div className="empty-agents"><p>No agents yet.</p><button className="text-button" onClick={() => setPage("knowledge")}>Create your first agent</button></div>
@@ -587,7 +602,7 @@ export default function App() {
                     {agents.map((agent) => (
                       <button
                         key={agent.id}
-                        className={`agent-option${selectedAgentId === agent.id ? " selected" : ""}`}
+                        className={`agent-option${!automatic && selectedAgentId === agent.id ? " selected" : ""}`}
                         onClick={() => chooseAgent(agent.id)}
                       >
                         <AgentAvatar name={agent.name} small />
@@ -601,16 +616,16 @@ export default function App() {
               </aside>
 
               <section className="chat-panel" aria-label="Agent test chat">
-                {selectedAgent ? (
+                {chatAgent ? (
                   <>
                     <div className="chat-header">
                       <div className="chat-agent-info">
-                        <AgentAvatar name={selectedAgent.name} />
-                        <div><h2>{selectedAgent.name}</h2><p>{selectedAgent.description || "Support agent"}</p></div>
+                        <AgentAvatar name={chatAgent.name} />
+                        <div><h2>{chatAgent.name}</h2><p>{chatAgent.description || "Support agent"}</p></div>
                       </div>
                       <div className="chat-header-actions">
-                        <span className="configuration-chip">{selectedAgent.tone || "helpful"} tone</span>
-                        <button className="icon-button" onClick={clearCurrentChat} aria-label="Clear this conversation" title="Clear conversation">↻</button>
+                        <span className="configuration-chip">{automatic ? "Up to 2 reads" : (chatAgent.tone || "helpful") + " tone"}</span>
+                        <button className="icon-button" disabled={sending} onClick={clearCurrentChat} aria-label="Clear this conversation" title="Clear conversation">↻</button>
                       </div>
                     </div>
 
@@ -618,18 +633,22 @@ export default function App() {
                       {chatMessages.length === 0 ? (
                         <div className="chat-welcome">
                           <div className="welcome-icon">✦</div>
-                          <h3>Test {selectedAgent.name}</h3>
-                          <p>Ask a question to see how this agent responds using its instructions and connected knowledge.</p>
-                          <div className="suggestion-list">
+                          <h3>Test {chatAgent.name}</h3>
+                          <p>{automatic ? "Ask for a lookup. Relevant inputs may be sent to connected APIs and use credits. Leave out secrets." :
+                            "Ask a question to see how this agent responds using its instructions and connected knowledge."}</p>
+                          {!automatic && <div className="suggestion-list">
                             <button onClick={() => setChatInput("What can you help me with?")}>What can you help me with?</button>
                             <button onClick={() => setChatInput("Answer a question using the connected documents.")}>Ask about connected documents</button>
-                          </div>
+                          </div>}
                         </div>
                       ) : chatMessages.map((entry) => (
                         <article className={`message-row ${entry.role}`} key={entry.id}>
-                          {entry.role === "assistant" && <AgentAvatar name={selectedAgent.name} small />}
+                          {entry.role === "assistant" && <AgentAvatar name={chatAgent.name} small />}
                           <div className="message-content">
                             <div className="message-bubble">{entry.content}</div>
+                            {entry.steps?.map((step, index) => <small key={index} className="runtime-step">
+                              {agents.find(a => a.id === step.agent_id)?.name || "Specialist"} · {step.status} · {step.elapsed_ms} ms
+                            </small>)}
                             {entry.sources?.length > 0 && (
                               <div className="message-sources">
                                 <span className="sources-label">SOURCES</span>
@@ -643,7 +662,7 @@ export default function App() {
                           </div>
                         </article>
                       ))}
-                      {sending && <div className="message-row assistant"><AgentAvatar name={selectedAgent.name} small /><div className="typing-indicator"><i /><i /><i /></div></div>}
+                      {sending && <div className="message-row assistant"><AgentAvatar name={chatAgent.name} small /><div className="typing-indicator"><i /><i /><i /></div></div>}
                       <div ref={chatEndRef} />
                     </div>
 
@@ -651,7 +670,8 @@ export default function App() {
                     <form className="chat-composer" onSubmit={sendChatMessage}>
                       <textarea
                         aria-label="Message the selected agent"
-                        placeholder={`Message ${selectedAgent.name}...`}
+                        maxLength={automatic ? 1600 : undefined}
+                        placeholder={`Message ${chatAgent.name}...`}
                         value={chatInput}
                         onChange={(event) => setChatInput(event.target.value)}
                         onKeyDown={(event) => {

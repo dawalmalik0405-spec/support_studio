@@ -192,6 +192,17 @@ Use migration `0006_agent_revisions` on a backed-up installation. Restart the ba
 
 Previously configured WhatsApp agents keep their direct knowledge replies until edited or rebound. After saving in Agent Studio, publish to resume replies. Published agents still require a separate WhatsApp connection.
 
+### AI Supervisor in Test chat
+
+Use migration `0007_runtime` after backup and rehearsal. HTTPX 0.28.1 is now a runtime dependency. Restart the backend and refresh the browser. The private dashboard uses the local llama.cpp service. Never expose management routes publicly.
+
+1. Enable a trusted read in API Hub, assign its current revision to a specialist in Agent Studio and publish. Updating or re-enabling a tool requires reviewing its assignment and publishing again.
+2. Open **Test chat → AI Supervisor**. Ask a specific question such as “Search the web for spring flowers” with a published search tool. Relevant inputs can reach the real connected API and incur credits. Keep secrets out of chat. An individual agent's chat still tests knowledge privately.
+3. For a dependent read, open **Approved handoffs** and select the source tool, a top-level scalar response field, a different destination tool and a compatible argument. Verify both API destinations and the data being shared before approving. The mapping allows the private supervisor to pass this field automatically. Revoke it there. Changes to either pinned agent or tool revision invalidate the mapping.
+4. Ask a question requiring both operations. The supervisor can use one tool or an approved pair. It displays selected returned fields and per-step status. Provide missing details when asked. The clear button starts a new conversation. It does not delete stored history.
+
+The private conversation stores encrypted turns and operational metadata. Only a bounded previous clarification is reused. There is no transcript restore UI, background retry, write execution or channel integration in T05. Local inference can misunderstand a request. Verify the chosen agent and returned evidence before relying on a result.
+
 ### Isolated development checks
 
 Install test dependencies with `python -m pip install -r requirements-dev.txt`. Run `python -m pytest -q` for disposable SQLite checks. For PostgreSQL use `python -m pytest -q --postgres` with PostgreSQL's bin directory on PATH or set `STUDIO_PG_BIN` to that directory. The suite creates its own password-protected local cluster and never uses the configured application database. To include the browser check set `STUDIO_TEST_CHROME` to an installed Chrome executable and ensure frontend dependencies are installed. The check uses an ephemeral profile and a temporary Vite build. Model and provider calls are simulated. From `frontend/` run `npm run lint` and `npm run build` for frontend checks.

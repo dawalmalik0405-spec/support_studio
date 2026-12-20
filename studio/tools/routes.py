@@ -147,7 +147,13 @@ def detect_response(tool_id: UUID, company: UUID = Depends(workspace), request: 
 
 def dashboard_read(db, company, tool_id, request, *, detect):
     tool, doc, op, credential = owned(db, company, tool_id, request.revision)
-    # Private dashboard diagnostics only. Never use this route for agent dispatch.
+    return execute_read(tool, doc, op, credential, request.arguments, request.body, detect=detect, dashboard=True)
+
+
+def execute_read(tool, doc, op, credential, arguments, body_value, *, detect=False, dashboard=False):
+    """Shared read executor. Runtime callers must first lock and verify the published agent grant."""
+    if not dashboard and (detect or tool.deleted or not tool.enabled or local.matches(tool.approved_base)):
+        raise HTTPException(403, "Read unavailable.")
     header, schema = check_contract(doc, op, tool, allow_missing=detect)
     if detect and schema is not None:
         raise HTTPException(409, "This tool already has a response schema.")
@@ -157,8 +163,8 @@ def dashboard_read(db, company, tool_id, request, *, detect):
         host, prefix = tool.approved_base, ""
     else:
         host, prefix = destination(tool.approved_base)
-    path = request_path(prefix, op, request.arguments)
-    payload = request_body(op, request.body)
+    path = request_path(prefix, op, arguments)
+    payload = request_body(op, body_value)
     secret = ""
     if header:
         try:

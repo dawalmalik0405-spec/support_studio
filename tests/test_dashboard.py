@@ -19,6 +19,7 @@ from studio.models import Tool
 from unittest.mock import AsyncMock
 from studio.tools import transport
 from studio.policy import local
+from studio.runtime import model
 
 
 @pytest.mark.skipif(not os.getenv("STUDIO_TEST_CHROME"), reason="Set STUDIO_TEST_CHROME to run the browser smoke test")
@@ -161,7 +162,7 @@ observer.observe(document, {childList: true, subtree: true, attributes: true});
                 time.sleep(0.05)
             assert server.started
             profile = tmp_path / "browser"
-            for run in range(8):
+            for run in range(9):
                 if run == 1:
                     page.write_text(page.read_text(encoding="utf-8").replace(
                         "</body>", '<script src="/assets/check.js"></script></body>'), encoding="utf-8")
@@ -250,6 +251,8 @@ new MutationObserver(() => {
     stage++; find('Preview request').click();
   } else if (stage === 7 && find('Validate request')) {
     stage++; find('Validate request').click();
+  } else if (stage === 8 && document.body.textContent.includes("Nothing sent")) {
+    stage++; document.querySelector('[aria-label="Enable tavilySearch"]').click();
   }
 }).observe(document, {childList:true,subtree:true,attributes:true});
 """.replace("SAMPLE", json.dumps(json.dumps(doc))), encoding="utf-8")
@@ -258,25 +261,49 @@ new MutationObserver(() => {
 let stage = 0;
 new MutationObserver(() => {
   const find = text => [...document.querySelectorAll('button')].find(b => b.textContent === text && !b.disabled);
-  const suggestion = document.querySelector('.studio-suggestion');
-  const toggle = document.querySelector('.studio [role=switch]');
+  const suggestion = [...document.querySelectorAll('.studio-suggestion')].find(b => b.textContent.includes('Tavily'));
+  const toggle = document.querySelector('.studio [aria-label="Assign tavilySearch"]');
   if (!stage && find('Agent Studio')) {
     stage++; find('Agent Studio').click();
   } else if (stage === 1 && suggestion && CREATE) {
     stage++; suggestion.click();
   } else if (stage === 2 && toggle?.getAttribute('aria-checked') === 'true') {
     stage++; toggle.click();
-  } else if (stage === 3 && toggle?.getAttribute('aria-checked') === 'false' && find('Save draft')) {
+  } else if (stage === 3 && toggle?.getAttribute('aria-checked') === 'false') {
+    stage++; toggle.click();
+  } else if (stage === 4 && toggle?.getAttribute('aria-checked') === 'true' && find('Save draft')) {
     stage++; find('Save draft').click();
-  } else if (stage === 4 && find('Publish')) {
+  } else if (stage === 5 && find('Publish')) {
     stage++; find('Publish').click();
-  } else if (stage === 5 && find('Pause')) {
+  } else if (stage === 6 && find('Pause')) {
     stage++; find('Pause').click();
-  } else if (stage === 6 && find('Republish')) {
+  } else if (stage === 7 && find('Republish')) {
     stage++; find('Republish').click();
   }
 }).observe(document, {childList:true,subtree:true,attributes:true});
 """.replace("CREATE", json.dumps(run == 6)), encoding="utf-8")
+                if run == 8:
+                    service.llm_manager = object()
+                    monkeypatch.setattr(model, "propose", AsyncMock(return_value=model.Choice(
+                        route=1, arguments=[{"name": "body.query", "value": "flowers"}])))
+                    fetch.reset_mock()
+                    script.write_text("""
+let stage = 0;
+new MutationObserver(() => {
+  const find = text => [...document.querySelectorAll('button')].find(b => b.textContent.includes(text));
+  const input = document.querySelector('.chat-composer textarea');
+  if (!stage && find('Test chat')) {
+    stage++; find('Test chat').click();
+  } else if (stage === 1 && find('AI Supervisor')) {
+    stage++; find('AI Supervisor').click();
+  } else if (stage === 2 && input?.placeholder.includes('Supervisor')) {
+    stage++;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input, 'Find flowers');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    queueMicrotask(() => input.form.requestSubmit());
+  }
+}).observe(document, {childList:true,subtree:true,attributes:true});
+""", encoding="utf-8")
                 result = subprocess.run([
                     os.environ["STUDIO_TEST_CHROME"], "--headless", "--no-first-run",
                     f"--user-data-dir={profile}", "--disable-background-networking",
@@ -286,11 +313,17 @@ new MutationObserver(() => {
                 ], capture_output=True, check=True, timeout=40)
                 if run == 0:
                     assert b"Your support workspace" in result.stdout
+                elif run == 8:
+                    assert b"Search fixture" in result.stdout and b"runtime-step" in result.stdout, [s for _, s in seen]
+                    fetch.assert_awaited_once()
                 elif run in (6, 7):
-                    assert b"published" in result.stdout and b"v4" in result.stdout, (run, [s for _, s in seen])
+                    assert b"published" in result.stdout and b"v4" in result.stdout, (
+                        run, [s for path, s in seen if path.startswith("/agent-studio")],
+                        b"Off in API Hub" in result.stdout, b"Unavailable" in result.stdout, b"role=\"alert\"" in result.stdout)
                     assert sum(path.endswith("/status") and code == 200 for path, code in seen if path.startswith("/agent-studio/")) == (3 if run == 6 else 0)
                 elif run == 5:
                     assert b"Nothing sent" in result.stdout, [code for _, code in seen]
+                    assert b'aria-checked="true"' in result.stdout, [s for path, s in seen if path.startswith("/tools/")]
                     fetch.assert_awaited_once()
                     assert fetch.await_args.args[-1] == {"query": "fixture", "max_results": 2}
                 elif run == 4:

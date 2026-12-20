@@ -5,6 +5,7 @@ python-multipart==0.0.32
 itsdangerous==2.2.0
 PyYAML==6.0.3
 h11==0.16.0
+httpx==0.28.1
 
 langchain-core==1.6.5
 langchain-text-splitters==1.1.2

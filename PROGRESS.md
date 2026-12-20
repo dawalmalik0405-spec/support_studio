@@ -2,7 +2,7 @@
 
 **Baseline recorded 19 December 2026 · branch main · application revision a5095be**
 
-**Status** — T04 Agent Studio verified. Local migration 0006 applied. Restart any running backend and refresh the dashboard. Supervisor routing and tool execution remain T05.
+**Status** — T05 private AI Supervisor verified. Local migration 0007 applied. Restart the backend and refresh the dashboard. A read-only local check found no published tool routes. Enable and assign an approved tool and publish the agent before testing.
 
 [Audit evidence](SUPPORT_STUDIO_AUDIT.md) · [Scope](PROJECT_SPEC.md) · [Design](ARCHITECTURE.md) · [Checklist](TASKS.md) · [Test cases](TEST_PLAN.md) · [Agent instructions](AGENTS.md)
 
@@ -10,14 +10,21 @@
 
 | State | Items |
 |---|---|
-| Verified complete | T00 audit, T01 baseline, T02 API Hub, WhatsApp ownership repair, T03 tools and T04 Agent Studio. |
-| In progress | None. The approved implementation boundary ends at T04. |
-| Next recommended | **T05** supervisor discovery, routing and read execution. |
-| Pending P0 | T05–T09, T12–T15. Existing components still need their task-specific acceptance tests. |
+| Verified complete | T00 audit, T01 baseline, T02 API Hub, WhatsApp ownership repair, T03 tools, T04 Agent Studio and T05 supervisor. |
+| In progress | None. The approved implementation boundary ends at T05. |
+| Next recommended | **T06** sensitive action approvals for one disposable sandbox operation. |
+| Pending P0 | T06–T09, T12–T15. Existing components still need their task-specific acceptance tests. |
 | Conditional P1 | T10 dependency suggestions and T11 cards/tables only after P0 is stable. |
 | Unscheduled P2 | T16–T20. Login and user identity remain deferred outside the checklist. |
 
-**Planning budget** — About 21 hours remain under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 14.75 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+**Planning budget** — About 20 hours remain under a continuous 38-hour clock from T01 including gaps. Remaining estimates are 12.75 P0 and 1.75 conditional P1 hours. Confirm the actual submission clock and rest already taken before allocating conditional work. Keep the four-hour buffer.
+
+## T05 private AI Supervisor · 20 December 2026
+
+- About 11 minutes active and 15 minutes elapsed within the two-hour allocation. Added runtime catalog, local model adapter, coordinator, routes, models, migration and handoff UI. Updated app registration, shared tool read executor, Test chat, CSS, requirements, runtime, browser and baseline tests and operator documents. HTTPX was already installed. Chose the documented typed coordinator fallback before implementation because LangGraph was unavailable.
+- Fixed a model-supplied optional result limit by dropping optional values absent from the question. Stabilized route ordering. Corrected a nested test client call and a browser scenario that could select an unrelated local health tool. Final 83 tests passed on disposable PostgreSQL including Chrome and a temporary Vite build. Frontend lint passed. The existing Google SDK Python version warning remains.
+- Real local Qwen made structured decisions for a synthetic search and a two-agent lookup. The first temporary TLS service returned the ID actually used by the second service. Browser model and transport were mocked. Additional ambiguous and unsupported model probes produced imperfect classifications, including a nonmatching input key. Invalid proposals fail closed. Model accuracy is not guaranteed. Answers select projected evidence instead of generating unsupported facts. Only a preceding clarification is reused. Live Tavily, WhatsApp, writes and website routing were not exercised.
+- Encrypted a local PostgreSQL archive under ignored `data/backups/`, verified decryption, restored to a disposable cluster, rehearsed and applied 0007 locally with approval. Existing managed row counts were unchanged. No agent or tool configuration was changed. No application restart. T06 awaits approval.
 
 ## T04 Agent Studio · 20 December 2026
 
@@ -129,7 +136,7 @@ No live Google or Meta API exchange, provider mutation, paid provisioning, exter
 
 ## External blockers and decisions
 
-1. **Scope** — T04 is complete. T05 needs separate approval.
+1. **Scope** — T05 is complete. T06 needs separate approval.
 2. **Clock and capacity** are assumed. Confirm remaining elapsed time when starting. Drop conditional work before sacrificing release checks.
 3. **Two demo applications** need controlled, reachable API specifications and permission to run safe requests. Library catalog and facilities scheduling are proposed examples. Their availability has not been verified.
 4. **Provider acceptance** needs an approved Google test account, Meta test phone and recipient, callback and permission for live exchanges. Real deliveries and external effects need explicit authorization.

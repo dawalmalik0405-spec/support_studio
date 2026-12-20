@@ -1,10 +1,50 @@
 """Workspace-owned catalog revisions."""
+from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, Index, JSON, String, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, ForeignKeyConstraint, Index, JSON, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from data_connection.db import Base
+
+
+class Conversation(Base):
+    __tablename__ = "runtime_conversations"
+    __table_args__ = (Index("uq_conversation_owner", "company_id", "id", unique=True),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    company_id: Mapped[UUID] = mapped_column(ForeignKey("companies.id"))
+    channel: Mapped[str] = mapped_column(String(32))
+
+
+class Run(Base):
+    __tablename__ = "runtime_runs"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "conversation_id"],
+                             ["runtime_conversations.company_id", "runtime_conversations.id"]),
+        Index("ix_runtime_history", "company_id", "conversation_id", "started"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    company_id: Mapped[UUID]
+    conversation_id: Mapped[UUID]
+    started: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    status: Mapped[str] = mapped_column(String(32))
+    elapsed_ms: Mapped[int]
+    steps: Mapped[list] = mapped_column(JSON)
+    encrypted_turn: Mapped[str | None]
+
+
+class Handoff(Base):
+    __tablename__ = "runtime_handoffs"
+    __table_args__ = (UniqueConstraint("company_id", "producer", "field", "consumer", "argument"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    company_id: Mapped[UUID] = mapped_column(ForeignKey("companies.id"))
+    producer: Mapped[str] = mapped_column(String(110))
+    field: Mapped[str] = mapped_column(String(80))
+    consumer: Mapped[str] = mapped_column(String(110))
+    argument: Mapped[str] = mapped_column(String(90))
 
 
 class AgentRevision(Base):

@@ -35,6 +35,7 @@ from studio.scope import DASHBOARD_ORIGIN, bootstrap_workspace, workspace_for_re
 from studio.api_hub.routes import router as api_hub
 from studio.tools.routes import router as tools_router
 from studio.agents.routes import router as studio_router
+from studio.runtime.routes import router as runtime_router
 from studio.agents import service as specialists
 
 from data_connection.google_drive import (
@@ -67,6 +68,7 @@ app = FastAPI(title="Support Agent Platform API", lifespan=lifespan)
 app.include_router(api_hub)
 app.include_router(tools_router)
 app.include_router(studio_router)
+app.include_router(runtime_router)
 
 
 @app.middleware("http")

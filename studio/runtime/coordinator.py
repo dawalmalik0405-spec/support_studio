@@ -1,0 +1,197 @@
+"""One planning decision, at most two reads, then evidence selection without tools."""
+import json
+import re
+from time import monotonic
+from uuid import uuid4
+
+from anyio import from_thread
+from fastapi import HTTPException
+import httpx
+from sqlalchemy import select, text
+
+from data_connection.secret_encryption import decrypt_secret, encrypt_secret
+from studio.models import Conversation, Run
+from studio.tools.routes import execute_read
+from . import model
+from .catalog import authorize, catalog, check_link, safe_field
+
+CHANNEL = "private-dashboard"
+SENSITIVE = re.compile(r"(?i)\b(?:bearer\s+|(?:password|secret|token|authorization|api[_ -]?key)\s*[:=]|(?:tvly|sk)-[\w-]{8,})")
+
+
+class Stop(Exception):
+    def __init__(self, status, message):
+        self.status = status
+        self.message = message
+
+
+def conversation(db, company, conversation_id):
+    if conversation_id is None:
+        row = Conversation(company_id=company, channel=CHANNEL)
+        db.add(row)
+        db.flush()
+        return row.id, ""
+    row = db.scalar(select(Conversation).where(Conversation.company_id == company,
+                    Conversation.id == conversation_id, Conversation.channel == CHANNEL))
+    if not row:
+        raise HTTPException(404, "Conversation unavailable.")
+    previous = db.scalar(select(Run).where(Run.company_id == company,
+                         Run.conversation_id == row.id).order_by(Run.started.desc()).limit(1))
+    if previous and previous.status == "clarify":
+        try:
+            return row.id, json.loads(decrypt_secret(previous.encrypted_turn))["question"][-1200:]
+        except (ValueError, KeyError, TypeError):
+            pass
+    return row.id, ""
+
+
+def arguments(route, choice, question):
+    fields = route.inputs
+    values = {}
+    for arg in choice.arguments:
+        key, raw = arg.name, arg.value.strip()
+        if key in values or key not in fields:
+            raise Stop("denied", "The proposed arguments were not permitted.")
+        kind = fields[key]["type"]
+        if not raw or not re.search(r"(?<!\w)" + re.escape(raw) + r"(?!\w)", question, re.I):
+            if not fields[key]["required"]:
+                continue  # Never invent a default on behalf of the API.
+            raise Stop("clarify", f"Please provide {key} explicitly.")
+        try:
+            values[key] = raw if kind == "string" else json.loads(raw.lower())
+        except ValueError:
+            raise Stop("clarify", f"Please provide {key} as a {kind}.") from None
+    missing = [k for k, spec in fields.items() if spec["required"] and k not in values]
+    if missing:
+        raise Stop("clarify", "Please provide " + ", ".join(missing) + ".")
+    return values
+
+
+def evidence(value, path=""):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if safe_field(key):
+                yield from evidence(item, (path + "." + key).lstrip("."))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from evidence(item, f"{path}[{index}]")
+    elif value is not None and str(value).strip() and not SENSITIVE.search(str(value)):
+        yield f"{path or 'Result'}: {str(value)[:900]}"
+
+
+def reply(manager, question, capability, result, deadline):
+    lines = []
+    size = 0
+    for line in evidence(result):
+        size += len(line.encode())
+        if size > 8500 or len(lines) >= 40:
+            break
+        lines.append(line)
+    if not lines:
+        return "The read returned no usable results."
+    if len(lines) == 1:
+        return lines[0]
+    data = dict(question=question, instructions=capability.agent["instructions"][:600],
+                tone=capability.agent["tone"], lines=dict(enumerate(lines, 1)))
+    selection = from_thread.run(model.propose, manager, model.Selection, model.SELECT, data, deadline)
+    if not selection.evidence:
+        return "I couldn't identify a direct answer. The API returned these fields.\n" + "\n".join(lines[:4])
+    if not all(1 <= i <= len(lines) for i in selection.evidence):
+        raise ValueError
+    return "\n".join(lines[i - 1] for i in dict.fromkeys(selection.evidence))
+
+
+def dispatch(db, company, route, values, prior, step):
+    capability = route.second if prior is not None else route.first
+    prefix = "next." if prior is not None else ""
+    selected = {k[len(prefix):]: v for k, v in values.items() if k.startswith("next.") == bool(prefix)}
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SET LOCAL lock_timeout = '2s'"))
+    if route.link:
+        check_link(db, company, route)
+    if prior is not None:
+        authorize(db, company, route.first)
+        if not isinstance(prior, dict) or prior.get(route.field) is None or SENSITIVE.search(str(prior[route.field])):
+            raise Stop("incomplete", "The first read did not return the approved field. The second read was skipped.")
+        selected[route.argument] = prior[route.field]
+    record = authorize(db, company, capability)
+    params = {k: v for k, v in selected.items() if not k.startswith("body.")}
+    body = {k[5:]: v for k, v in selected.items() if k.startswith("body.")}
+    response = execute_read(*record, params, body or None)
+    step.update(status="success", trace_id=str(response["trace_id"]))
+    return response["result"]
+
+
+def coordinate(db, company, manager, question, steps, deadline):
+    routes, _ = catalog(db, company)
+    db.rollback()
+    if not routes:
+        raise Stop("unavailable", "Publish an agent with an enabled read tool in Agent Studio first.")
+    options = [r.prompt(i) for i, r in enumerate(routes, 1)]
+    if len(routes) > 32 or len(json.dumps(options).encode()) > 11500:
+        raise Stop("limit", "Too many published operations for this model. Reduce the active tool set.")
+    data = dict(question=question, routes=options)
+    choice = from_thread.run(model.propose, manager, model.Choice, model.PLAN, data, deadline)
+    if choice.route == 0:
+        raise Stop("unsupported", "No published read tool matches that request.")
+    if choice.route == -1:
+        raise Stop("clarify", "Which lookup do you want? Please include the details to search for.")
+    if not 1 <= choice.route <= len(routes):
+        raise Stop("denied", "The proposed operation was not authorized.")
+    route = routes[choice.route - 1]
+    values = arguments(route, choice, question)
+    result = None
+    for capability in (route.first, route.second):
+        if capability is None:
+            break
+        start = monotonic()
+        if deadline - start < 12:
+            raise TimeoutError
+        step = dict(agent_id=capability.agent["id"], agent_revision=capability.agent["revision"],
+                    tool_id=str(capability.tool_id), tool_revision=capability.version, status="denied")
+        steps.append(step)
+        try:
+            result = dispatch(db, company, route, values, result, step)
+        except HTTPException as exc:
+            if exc.status_code == 422:
+                step["status"] = "invalid"
+                raise Stop("clarify", "Please check the input values and supply the required details.") from None
+            if exc.status_code in (429, 502, 504):
+                step["status"] = "timeout" if exc.status_code == 504 else "upstream"
+                raise Stop(step["status"], "The upstream read failed. No further steps were attempted.") from None
+            raise Stop("denied", "Access changed or the operation is unavailable. Review the agent and tools.") from None
+        finally:
+            step["elapsed_ms"] = int((monotonic() - start) * 1000)
+            db.rollback()
+        if capability is route.first and route.second and result is None:
+            raise Stop("incomplete", "There was no result to pass to the second tool.")
+    return reply(manager, question, route.second or route.first, result, deadline)
+
+
+def run(db, company, manager, request):
+    start = monotonic()
+    if SENSITIVE.search(request.message):
+        raise HTTPException(422, "Remove credentials from your question.")
+    conversation_id, context = conversation(db, company, request.conversation_id)
+    question = (context + "\n" + request.message).strip()
+    run_id = uuid4()
+    db.add(Run(id=run_id, company_id=company, conversation_id=conversation_id,
+               status="running", elapsed_ms=0, steps=[]))
+    db.commit()
+    steps = []
+    try:
+        answer = coordinate(db, company, manager, question, steps, start + 100)
+        status = "success"
+    except Stop as exc:
+        status, answer = exc.status, exc.message
+    except (TimeoutError, httpx.TimeoutException):
+        status, answer = "timeout", "The supervisor timed out."
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError, RecursionError, OverflowError):
+        status, answer = "invalid", "The local model did not return a usable decision. Please rephrase."
+    elapsed = int((monotonic() - start) * 1000)
+    row = db.scalar(select(Run).where(Run.company_id == company, Run.id == run_id))
+    row.status, row.elapsed_ms, row.steps = status, elapsed, steps
+    row.encrypted_turn = encrypt_secret(json.dumps(dict(question=question, answer=answer)))
+    db.commit()
+    return dict(conversation_id=conversation_id, run_id=run_id, status=status,
+                answer=answer, elapsed_ms=elapsed, steps=steps)

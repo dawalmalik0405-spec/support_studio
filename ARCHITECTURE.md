@@ -196,6 +196,14 @@ Studio stores selected source row IDs belonging to that agent. Private chat and 
 
 ## 5. Dynamic supervisor and approvals
 
+**T05 implementation decision, 20 December 2026.** LangGraph is absent from the environment and T01 verified dependency resolution only. Use the documented typed two-step coordinator fallback within the two-hour task. Reuse local llama.cpp, Pydantic and the reviewed read transport. The private operator must specify each allowed field handoff. The model may choose from current routes but cannot construct edges or grant permissions.
+
+**T05 contract.** Migration 0007 adds workspace-owned conversations, runs with a composite conversation reference, and explicit handoffs. The private server fixes the channel. `GET /runtime/options` lists current capabilities and mappings. `POST /runtime/handoffs` binds one declared top-level scalar to a type-compatible input on a different tool. Both agent and tool revisions are pinned. `DELETE /runtime/handoffs/{id}` revokes a mapping. Inactive mappings are excluded from routing.
+
+`POST /runtime/chat` accepts a message and optional owned conversation ID. A local constrained JSON proposal selects a numbered route and input strings. The backend checks names, verbatim input provenance, types and contracts. It resolves published grants and locks records before each dispatch. Step two rechecks the first grant and the approved edge. Only the mapped projected value crosses tools. Model text cannot supply the mapped value, invent a third step or turn results into actions. Workspace test routes remain independent. Runtime reads reuse the validator and pinned transport with stricter eligibility.
+
+The coordinator limits routes to 32, user messages to 1600 characters and clarification context to 1200 characters. Model requests have 45-second timeouts within a 100-second planning and execution budget. A final model pass selects numbered evidence lines. Returned text is extracted from the bounded projected response. Run records contain timestamps, correlated IDs, status, duration and step metadata. Turns are encrypted separately from diagnostics with the existing Fernet helper. No model reasoning is retained. A process interruption can leave a running record. Automatic recovery, transcript browsing, approvals and other channels remain outside T05.
+
 ```mermaid
 flowchart LR
   Start["Resolve scope and published capabilities"] --> Plan["Select specialist and propose step"]

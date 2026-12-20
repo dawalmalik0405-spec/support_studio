@@ -228,3 +228,9 @@
   .dashboard-hero { align-items: flex-start; flex-direction: column; padding: 21px 18px; }.dashboard-hero-actions { width: 100%; }.dashboard-hero-actions .button { flex: 1; }.dashboard-stats { gap: 8px; }.dashboard-stat { min-height: 100px; gap: 8px; padding: 12px 10px; }.dashboard-stat-icon { width: 29px; height: 29px; flex-basis: 29px; }.dashboard-stat strong { font-size: 14px; }.dashboard-agent-row { flex-wrap: wrap; }.dashboard-agent-sources { margin-left: 42px; }.dashboard-row-action { margin-left: auto; }
   .dashboard-checklist-grid { grid-template-columns: 1fr; }.checklist-step, .checklist-step:nth-child(2) { border-right: 0; border-bottom: 1px solid #edf0ed; padding: 11px 5px; }.checklist-step:last-child { border-bottom: 0; }
 }
+.runtime-links { margin:0 0 16px; padding:14px 18px; font-size:13px; overflow-wrap:anywhere; }
+.runtime-links summary { cursor:pointer; color:var(--green-dark); font-weight:650; }
+.runtime-links .agent-form { padding:12px 0; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); align-items:end; }
+.runtime-links .agent-form label { min-width:0; }
+.runtime-links p[role=alert] { color:#933b30; }
+.runtime-step { display:block; margin:5px 0; color:var(--green-dark); font-size:12px; }
