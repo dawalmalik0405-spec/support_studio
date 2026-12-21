@@ -1,6 +1,7 @@
 import requests
 from langchain_core.documents import Document
 
+from rag.greetings import greet, introduction
 from rag.managers.embeddings_manager import EmbeddingManager
 from rag.managers.vector_store import VectorStoreManager
 from rag.managers.llm_manager import LLMManager
@@ -169,6 +170,13 @@ class RAGService:
         max_tokens=1500,
         document_ids=None,
     ):
+        intro = introduction(question)
+        if intro:
+            capabilities = None
+            if intro == "help":
+                capabilities = ["answer questions using my support documents"] if document_ids else []
+            reply = greet(self.llm_manager, question, capabilities=capabilities)
+            return {"answer": iter([("token", reply) if yield_events else reply]), "sources": []}
         agent_id = str(agent_id)
         if agent_id not in self.agent_retrievers:
             self.refresh_agent_retriever(agent_id)

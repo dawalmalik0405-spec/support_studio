@@ -69,7 +69,8 @@ class LLMManager:
         
         
 
-    def generate(self, prompt, max_tokens=1500, stream=True, enable_thinking=False, yield_events=False, system_prompt=None):
+    def generate(self, prompt, max_tokens=1500, stream=True, enable_thinking=False, yield_events=False,
+                 system_prompt=None, timeout=120):
 
         messages = []
         if system_prompt:
@@ -87,7 +88,7 @@ class LLMManager:
                     "stream": stream,
                 },
                 stream=stream,
-                timeout=120,
+                timeout=timeout,
             )
         
         response.raise_for_status()

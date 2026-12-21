@@ -12,6 +12,7 @@ from sqlalchemy import select, text
 
 from data_connection.db_models import WhatsAppConnection
 from data_connection.secret_encryption import decrypt_secret, encrypt_secret
+from rag.greetings import greet, introduction
 from studio.agents.service import knowledge_scope, locked, published_agents, sources
 from studio.terminal import event
 from studio.models import Conversation, Run, WebsiteDeployment
@@ -102,9 +103,22 @@ def reply(manager, question, capability, result, deadline):
         return "The read returned no usable results."
     if len(lines) == 1:
         return lines[0]
+    # Give the CPU model short previews for ranking, then return the original selected fields.
+    previews = {
+        i: line[:240] + "..." if len(line) > 240 and re.match(r"results\[\d+\]\.(?:raw_)?content: ", line) else line
+        for i, line in enumerate(lines, 1)
+    }
     data = dict(question=question, instructions=capability.agent["instructions"][:600],
-                tone=capability.agent["tone"], lines=dict(enumerate(lines, 1)))
-    selection = from_thread.run(model.propose, manager, model.Selection, model.SELECT, data, deadline)
+                tone=capability.agent["tone"], lines=previews)
+    try:
+        selection = from_thread.run(model.propose, manager, model.Selection, model.SELECT, data, deadline)
+    except (TimeoutError, httpx.TimeoutException):
+        # A completed web search can still provide links without another API call.
+        links = [line for line in lines if re.fullmatch(r"results\[\d+\]\.(?:title|url): .+", line)]
+        if not links:
+            raise
+        event("[Supervisor] Ranking timed out, returning search references")
+        return "I couldn't rank the results in time. Here are the first search references.\n" + "\n".join(links[:4])
     if not selection.evidence:
         return "I couldn't identify a direct answer. The API returned these fields.\n" + "\n".join(lines[:4])
     if not all(1 <= i <= len(lines) for i in selection.evidence):
@@ -230,7 +244,7 @@ def answer_documents(db, company, binding, rag, specialist, question, steps, dea
         db.rollback()
 
 
-def coordinate(db, company, manager, question, steps, deadline, *, allowed_agents=None, binding=None, rag=None):
+def available_lookups(db, company, allowed_agents, rag):
     routes, _ = catalog(db, company)
     knowledge = [a for a in published_agents(db, company) if a["source_ids"]] if rag is not None else []
     if allowed_agents is not None:
@@ -239,6 +253,22 @@ def coordinate(db, company, manager, question, steps, deadline, *, allowed_agent
 
         routes = [r for r in routes if permitted(r.first.agent) and (not r.second or permitted(r.second.agent))]
         knowledge = [a for a in knowledge if allowed_agents.get(a["id"]) == a["revision"]]
+    return routes, knowledge
+
+
+def describe_lookups(routes, knowledge):
+    # Only pass public descriptions to the model, never credentials or internal tool names.
+    abilities = ["answer questions using my support documents"] if knowledge else []
+    if any(r.first.op["path"] == "/search" and r.first.op["method"] == "POST"
+           and "https://api.tavily.com" in r.first.op.get("servers", []) for r in routes):
+        abilities.append("search the web for current information")
+    elif routes:
+        abilities.append("look up information using connected services")
+    return abilities
+
+
+def coordinate(db, company, manager, question, steps, deadline, *, allowed_agents=None, binding=None, rag=None):
+    routes, knowledge = available_lookups(db, company, allowed_agents, rag)
     match = named_document(db, company, knowledge, question)
     db.rollback()
     if match:
@@ -323,7 +353,25 @@ def run(db, company, manager, request, *, allowed_agents=None, channel="private-
     event("[Supervisor] Started channel=%s", channel)
     steps = []
     try:
-        answer = coordinate(db, company, manager, question, steps, start + 100, allowed_agents=allowed_agents, binding=binding, rag=rag)
+        intro = introduction(request.message)
+        if intro:
+            if binding:
+                check_binding(db, company, binding)
+                active = any(
+                    agent["id"] in allowed_agents and allowed_agents[agent["id"]] in (None, agent["revision"])
+                    for agent in published_agents(db, company)
+                )
+                if not active:
+                    raise Stop("unavailable", "No matching lookup is currently available.")
+            capabilities = None
+            if intro == "help":
+                routes, knowledge = available_lookups(db, company, allowed_agents, rag)
+                capabilities = describe_lookups(routes, knowledge)
+            db.rollback()
+            answer = greet(manager, request.message, capabilities=capabilities)
+        else:
+            answer = coordinate(db, company, manager, question, steps, start + 100,
+                                allowed_agents=allowed_agents, binding=binding, rag=rag)
         status = "success"
     except Stop as exc:
         status, answer = exc.status, exc.message

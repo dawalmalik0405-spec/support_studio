@@ -21,6 +21,35 @@ const API = import.meta.env.VITE_API_BASE_URL;
 const API_KEY = import.meta.env.VITE_GOOGLE_API_KEY;
 const APP_ID = import.meta.env.VITE_GOOGLE_APP_ID;
 
+function WhatsAppWebhook() {
+  const [copyStatus, setCopyStatus] = useState("");
+  const url = new URL(`${(API || "").replace(/\/+$/, "")}/whatsapp/webhook`, window.location.origin);
+  const local = url.protocol !== "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+
+  async function copyUrl() {
+    try {
+      await navigator.clipboard.writeText(url.href);
+      setCopyStatus("URL copied.");
+    } catch {
+      setCopyStatus("Select the URL and copy it manually.");
+    }
+  }
+
+  return (
+    <section className="whatsapp-webhook" aria-labelledby="webhook-title">
+      <div>
+        <h3 id="webhook-title">Webhook callback URL</h3>
+        <button className="button button-secondary" type="button" onClick={copyUrl}>Copy URL</button>
+      </div>
+      <code>{url.href}</code>
+      <span role="status">{copyStatus}</span>
+      <p>{local
+        ? "Meta needs a public HTTPS URL. Use your tunnel address with the same webhook path."
+        : "Save your WhatsApp settings here first. In Meta, paste this URL, enter the same verify token and subscribe to messages."}</p>
+    </section>
+  );
+}
+
 function AgentAvatar({ name, small = false }) {
   const initials = name
     .split(/\s+/)
@@ -856,6 +885,7 @@ export default function App() {
             <div className="whatsapp-layout">
               <section className="setup-card whatsapp-card">
                 <div className="card-title"><div><div className="eyebrow">WHATSAPP CLOUD API</div><h2>Connect your test number</h2><p className="card-description">Credentials are encrypted before being saved. They are never shown again after saving.</p></div><span className="whatsapp-icon">◉</span></div>
+                <WhatsAppWebhook />
                 <form className="agent-form" onSubmit={saveWhatsappSettings}>
                   {whatsappReview && <p role="alert" className="review-notice">An assigned agent changed or was paused. Review the available agents and save your selection again.</p>}
                   <label>Routing<select value={whatsappRoutingMode} onChange={(event) => setWhatsappRoutingMode(event.target.value)}><option value="single">One selected agent</option><option value="supervisor">AI Supervisor with selected agents</option></select></label>

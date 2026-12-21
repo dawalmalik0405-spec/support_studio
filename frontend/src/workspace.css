@@ -74,6 +74,12 @@
 .main-content .message-bubble { font-size: 15px; line-height: 1.6; overflow-wrap: anywhere }
 .main-content .chat-welcome p,.main-content .chat-composer textarea { font-size: 14px }
 .main-content .whatsapp-layout { grid-template-columns: minmax(0, 780px) }
+.whatsapp-webhook { padding: 16px 21px; background: #f4faf7; border-bottom: 1px solid var(--line) }
+.whatsapp-webhook > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px }
+.whatsapp-webhook h3 { margin: 0; font-size: 15px }
+.whatsapp-webhook code { display: block; margin-top: 8px; color: var(--green-dark); font-size: 14px; overflow-wrap: anywhere; user-select: all }
+.whatsapp-webhook [role=status] { color: var(--green); font-size: 13px }
+.whatsapp-webhook p { margin: 8px 0 0; color: #52675f; font-size: 13px; line-height: 1.5 }
 .phone-visibility { justify-self: start; margin-top: -6px }
 .disconnect-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; border-top: 1px solid var(--line); padding: 20px }
 .disconnect-row small { max-width: 38ch; color: #586863 }
